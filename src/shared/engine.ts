@@ -53,12 +53,13 @@ export type Action =
   | { type: 'koGame3'; key: KoKey; winner: string } | { type: 'koConfirm'; key: KoKey } | { type: 'koDispute'; key: KoKey }
   | { type: 'hostKick'; player: string } | { type: 'hostRelease'; player: string } | { type: 'hostTransfer'; player: string }
   | { type: 'hostForceConfirm'; player: string } | { type: 'hostSetMatch'; id: string; a: number; b: number }
-  | { type: 'hostSetKo'; key: KoKey; a?: number; b?: number; winner?: string } | { type: 'hostCancel' };
+  | { type: 'hostSetKo'; key: KoKey; a?: number; b?: number; winner?: string } | { type: 'hostCancel' }
+  | { type: 'hostSkipDraft'; scope: 'pick' | 'pack' | 'draft' };
 
 export const ACTION_TYPES = [
   'join', 'leave', 'tick', 'whoami', 'startVote', 'castVote', 'toFormatVote', 'toSeating', 'beginDraft', 'confirmPick', 'retract',
   'matchStart', 'matchReport', 'matchConfirm', 'matchDispute', 'nextRound', 'koStart', 'koReport', 'koGame3', 'koConfirm', 'koDispute',
-  'hostKick', 'hostRelease', 'hostTransfer', 'hostForceConfirm', 'hostSetMatch', 'hostSetKo', 'hostCancel',
+  'hostKick', 'hostRelease', 'hostTransfer', 'hostForceConfirm', 'hostSetMatch', 'hostSetKo', 'hostCancel', 'hostSkipDraft',
 ] as const;
 
 export interface Ctx { now: number; rng: () => number; actor: string | null }
@@ -600,6 +601,27 @@ export function apply(state: EventState, secret: Secret, action: Action, ctx: Ct
         tel.push({ type: 'ko_corrected', data: { match: m.key, ...pending } });
         log(s, 'OPERATOR OVERRIDE — ELIMINATION OUTCOME IMPOSED');
         koApply(s, { ...m, status: m.status === 'awaiting_confirmation' ? (m.resumeTo ?? 'in_progress') : m.status }, pending, ctx, tel);
+        break;
+      }
+      case 'hostSkipDraft': {
+        // testing / rescue: jump the draft forward. Never moves on its own; always an operator decision.
+        host(); phase('draft');
+        const d = s.draft!, sc = action.scope;
+        if (sc !== 'pick' && sc !== 'pack' && sc !== 'draft') refuse('BAD_REQUEST');
+        tel.push({ type: 'draft_skipped', data: { scope: sc, pack: d.pos.pack, pick: d.pos.pick } });
+        const all = Object.fromEntries(s.players.map((p) => [p, true]));
+        if (sc === 'draft') {
+          log(s, 'OPERATOR OVERRIDE \u2014 DRAFT SEQUENCE SKIPPED');
+          tel.push({ type: 'draft_completed', data: { picks: totalPicks(), skipped: true } });
+          s.draft = { ...d, confirmed: all, transferUntil: 0 };
+          startLeague(s, ctx.now, tel);
+        } else {
+          if (d.transferUntil) refuse('TRANSFER_IN_PROGRESS');
+          const pos = sc === 'pack' ? { pack: d.pos.pack, pick: D.cardsPerPack } : d.pos;
+          s.draft = { ...newPick(pos, Math.min(ctx.now, d.startedAt)), confirmed: all, transferUntil: ctx.now + (sc === 'pack' ? 300 : TRANSFER_MS) };
+          log(s, sc === 'pack' ? `OPERATOR OVERRIDE \u2014 PACK ${d.pos.pack} SKIPPED` : 'OPERATOR OVERRIDE \u2014 PICK SKIPPED');
+        }
+        beep(s, 300, 0.2, 'sawtooth');
         break;
       }
       case 'hostCancel': {

@@ -381,3 +381,24 @@ test('odds: exact sums to the cut; IN/OUT only when certain', async () => {
   assert.equal(o2.exact, false); assert.equal(o2.sims, 20000);
   assert.equal(oddsLabel({ p: 1, sure: true }), 'IN'); assert.equal(oddsLabel({ p: 0.004, sure: false }), '<1%');
 });
+
+test('operator can skip a pick, a pack, or the whole draft (tests)', async () => {
+  const sim = new Sim();
+  const ps = await lobby(sim, 4);
+  await sim.must('gui', { type: 'startVote' });
+  await votes(sim, ps, () => 'MODERN');
+  await sim.must('gui', { type: 'toFormatVote' });
+  await sim.must('gui', { type: 'toSeating' });
+  await sim.must('gui', { type: 'beginDraft' });
+  let r = await sim.act('zeca', { type: 'hostSkipDraft', scope: 'pick' }); assert.equal(!r.ok && r.error, 'OPERATOR_ONLY');
+  let s = await sim.must('gui', { type: 'hostSkipDraft', scope: 'pick' });
+  assert.ok(s.draft!.transferUntil > 0);
+  sim.wait(2000); s = await sim.must('gui', { type: 'tick' });
+  assert.deepEqual(s.draft!.pos, { pack: 1, pick: 2 });
+  s = await sim.must('gui', { type: 'hostSkipDraft', scope: 'pack' });
+  sim.wait(500); s = await sim.must('gui', { type: 'tick' });
+  assert.deepEqual(s.draft!.pos, { pack: 2, pick: 1 });
+  s = await sim.must('gui', { type: 'hostSkipDraft', scope: 'draft' });
+  assert.equal(s.phase, 'league');
+  assert.equal(sim.store.telemetry.filter((t) => t.type === 'draft_skipped').length, 3);
+});

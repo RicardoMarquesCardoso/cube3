@@ -29,6 +29,16 @@ export function OperatorPanel({ s, me, act, busy, onClose }: { s: EventState; me
       <div className="row"><b className="acc" style={{ letterSpacing: '.14em' }}>OPERATOR CONSOLE // {s.code}</b><button className="btn ghost sm" onClick={onClose}>Close</button></div>
       <p className="mono note">Corrections are logged in the telemetry. Use them when the physical world and the system disagree.</p>
 
+      {s.phase === 'draft' && s.draft && (
+        <div className="panel col" style={{ gap: 8 }}>
+          <span className="mono label">ADVANCE THE DRAFT (TESTS)</span>
+          <Row>
+            <Sm disabled={busy || !!s.draft.transferUntil} onClick={() => act({ type: 'hostSkipDraft', scope: 'pick' })}>Skip pick</Sm>
+            <Sm disabled={busy || !!s.draft.transferUntil} onClick={() => act({ type: 'hostSkipDraft', scope: 'pack' })}>Skip pack</Sm>
+            <Sm disabled={busy} onClick={() => { act({ type: 'hostSkipDraft', scope: 'draft' }); onClose(); }}>Skip to league</Sm>
+          </Row>
+        </div>
+      )}
       {s.phase === 'draft' && s.draft && !s.draft.transferUntil && (
         <div className="panel col" style={{ gap: 8 }}>
           <span className="mono label">FORCE A PICK CONFIRMATION</span>
