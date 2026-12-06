@@ -3,6 +3,7 @@ import type { Action, EventState } from '../shared/engine';
 import { ROSTER, nameOf } from '../domain/profiles';
 import { DEFAULT_DRAFT as D, cardsLeft, pickIndex, totalPicks, dirLabel } from '../domain/draft';
 import { standings, Match } from '../domain/league';
+import { advanceOdds, oddsLabel } from '../domain/odds';
 import { KoMatch } from '../domain/knockout';
 import { FORMATS, CUBES, describeFormat, formatName, cutSize, MIN_PLAYERS, MAX_PLAYERS, CARDS_PER_PLAYER, FormatId } from '../domain/event';
 import { HeroCube, photoOf } from './Fx';
@@ -337,16 +338,23 @@ function MatchCard({ m, me, now, act, busy, openCounter }: { m: Match } & Pick<C
   );
 }
 export function Standings({ s, me }: { s: EventState; me: string | null }) {
-  const cut = cutSize(s.players.length), rows = standings(s.players, s.league?.matches ?? [], nameOf);
+  const cut = cutSize(s.players.length), L = s.league;
+  const rows = standings(s.players, L?.matches ?? [], nameOf);
+  const odds = L ? advanceOdds(s.players, L.schedule, L.matches, cut) : null;
   return (
     <div className="panel col" style={{ gap: 2, padding: '10px 12px' }}>
-      <div className="std head mono"><span>#</span><span>SUBJECT</span><span>P</span><span>W</span><span>D</span><span>L</span><span className="r">PTS</span></div>
-      {rows.map((r, i) => (
-        <div key={r.id} className={`std mono ${i < cut ? 'top' : ''} ${r.id === me ? 'me' : ''} ${i === cut - 1 ? 'cut' : ''}`}>
-          <span style={{ color: i < cut ? 'var(--a)' : '#4E5A68' }}>{i + 1}</span><span className="n">{nameOf(r.id)}</span>
-          <span>{r.played}</span><span>{r.won}</span><span>{r.drawn}</span><span>{r.lost}</span><b className="r">{r.points}</b>
-        </div>
-      ))}
+      <div className="std head mono"><span>#</span><span>SUBJECT</span><span>P</span><span>W</span><span>D</span><span>L</span><span className="r">PTS</span><span className="r" title="P(ADVANCE) IF EVERY GAME IS 50/50">ADV</span></div>
+      {rows.map((r, i) => {
+        const o = odds?.by.get(r.id);
+        return (
+          <div key={r.id} className={`std mono ${i < cut ? 'top' : ''} ${r.id === me ? 'me' : ''} ${i === cut - 1 ? 'cut' : ''}`}>
+            <span style={{ color: i < cut ? 'var(--a)' : '#4E5A68' }}>{r.rank}{r.shared ? '=' : ''}</span><span className="n">{nameOf(r.id)}</span>
+            <span>{r.played}</span><span>{r.won}</span><span>{r.drawn}</span><span>{r.lost}</span><b className="r">{r.points}</b>
+            <span className={`r x3adv ${o?.sure ? (o.p > 0.5 ? 'in' : 'out') : ''}`}>{oddsLabel(o)}</span>
+          </div>
+        );
+      })}
+      {odds && <span className="mono x3note">{`ADV // CHANCE TO MAKE TOP ${cut} IF EVERY GAME IS 50/50 // ${odds.exact ? 'EXACT' : 'SIMULATED x20K'}`}</span>}
     </div>
   );
 }
@@ -457,14 +465,17 @@ function KoCard({ m, label, me, act, busy, openCounter }: { m: KoMatch; label: s
   );
 }
 export function Knockout(c: Ctx) {
-  const k = c.s.ko!;
+  const k = c.s.ko!, po = k.po;
   return (
     <div className="col">
       <div className="mono kicker">// ELIMINATION PROTOCOL</div>
       <h1>ONE PLAYER WILL REMAIN.</h1>
+      {po && po.keys.map((key) => k.tb?.[key] && <KoCard key={key} m={k.tb[key]} label={`TIEBREAK R${k.tb[key].po} // SHARED #${po.seed}`} {...c} />)}
+      {po && !po.done && po.byes.length > 0 && <div className="pending mono">{`TIEBREAK BYE // ${po.byes.map(nameOf).join(' \u00B7 ')}`}</div>}
       {k.sf1 && <KoCard m={k.sf1} label="SEMIFINAL // 1 VS 4" {...c} />}
       {k.sf2 && <KoCard m={k.sf2} label="SEMIFINAL // 2 VS 3" {...c} />}
-      {k.final ? <KoCard m={k.final} label={k.sf1 ? 'FINAL' : 'FINAL // 1 VS 2'} {...c} /> : <div className="pending mono">FINAL // AWAITING SEMIFINAL OUTCOMES</div>}
+      {k.final ? <KoCard m={k.final} label={k.sf1 ? 'FINAL' : 'FINAL // 1 VS 2'} {...c} />
+        : <div className="pending mono">{po && !po.done ? 'BRACKET // AWAITING TIEBREAK' : 'FINAL // AWAITING SEMIFINAL OUTCOMES'}</div>}
     </div>
   );
 }

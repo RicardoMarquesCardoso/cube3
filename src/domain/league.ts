@@ -24,10 +24,14 @@ export function roundRobin(players: string[]): Round[] {
 }
 
 export const POINTS = { win: 3, draw: 1, loss: 0 };
-export interface Standing { id: string; played: number; won: number; drawn: number; lost: number; points: number; gameDiff: number }
+export interface Standing {
+  id: string; played: number; won: number; drawn: number; lost: number; points: number; gameDiff: number;
+  /** points in the mini-league among players level on points */ h2h: number;
+  /** 1-based place; players still level after the tiebreaks share it */ rank: number; shared: boolean;
+}
 
 export function standings(players: string[], matches: Match[], nameOf: (id: string) => string = (x) => x): Standing[] {
-  const t = new Map(players.map((p) => [p, { id: p, played: 0, won: 0, drawn: 0, lost: 0, points: 0, gameDiff: 0 }]));
+  const t = new Map<string, Standing>(players.map((p) => [p, { id: p, played: 0, won: 0, drawn: 0, lost: 0, points: 0, gameDiff: 0, h2h: 0, rank: 0, shared: false }]));
   for (const m of matches) {
     if (m.status !== 'completed' || !m.score) continue;
     const a = t.get(m.a), b = t.get(m.b);
@@ -38,6 +42,23 @@ export function standings(players: string[], matches: Match[], nameOf: (id: stri
     else if (m.score.a < m.score.b) { b.won++; b.points += POINTS.win; a.lost++; }
     else { a.drawn++; b.drawn++; a.points += POINTS.draw; b.points += POINTS.draw; }
   }
-  // Tiebreak: points, game difference, then alphabetical (provisional).
-  return [...t.values()].sort((x, y) => y.points - x.points || y.gameDiff - x.gameDiff || nameOf(x.id).localeCompare(nameOf(y.id)));
+  return rank([...t.values()], matches, nameOf);
+}
+
+/** Tiebreak (decided 06/12): points → head-to-head among players level on points → game difference → shared place.
+ *  Inside a shared place the display order is alphabetical, with no effect. */
+export function rank(rows: Standing[], matches: Match[], nameOf: (id: string) => string = (x) => x): Standing[] {
+  const pts = new Map(rows.map((r) => [r.id, r.points])), h = new Map(rows.map((r) => [r.id, 0]));
+  for (const m of matches) {
+    if (m.status !== 'completed' || !m.score || !pts.has(m.a) || !pts.has(m.b) || pts.get(m.a) !== pts.get(m.b)) continue;
+    const d = m.score.a - m.score.b;
+    if (d > 0) h.set(m.a, h.get(m.a)! + 3); else if (d < 0) h.set(m.b, h.get(m.b)! + 3);
+    else { h.set(m.a, h.get(m.a)! + 1); h.set(m.b, h.get(m.b)! + 1); }
+  }
+  rows.forEach((r) => (r.h2h = h.get(r.id)!));
+  const cmp = (x: Standing, y: Standing) => y.points - x.points || y.h2h - x.h2h || y.gameDiff - x.gameDiff;
+  rows.sort((x, y) => cmp(x, y) || nameOf(x.id).localeCompare(nameOf(y.id)));
+  rows.forEach((r, i) => (r.rank = i > 0 && cmp(rows[i - 1], r) === 0 ? rows[i - 1].rank : i + 1));
+  rows.forEach((r) => (r.shared = rows.some((o) => o !== r && o.rank === r.rank)));
+  return rows;
 }

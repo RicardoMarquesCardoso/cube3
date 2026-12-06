@@ -48,9 +48,9 @@ export function OperatorPanel({ s, me, act, busy, onClose }: { s: EventState; me
       {s.phase === 'ko' && s.ko && (
         <div className="panel col" style={{ gap: 8 }}>
           <span className="mono label">IMPOSE AN ELIMINATION WINNER</span>
-          {(['sf1', 'sf2', 'final'] as const).map((k) => {
-            const m = s.ko![k]; if (!m || m.status === 'completed') return null;
-            return <Row key={k}><span className="mono" style={{ fontSize: 10, width: 44 }}>{k.toUpperCase()}</span>
+          {[...Object.values(s.ko.tb ?? {}), s.ko.sf1, s.ko.sf2, s.ko.final].map((m) => {
+            if (!m || m.status === 'completed') return null; const k = m.key;
+            return <Row key={k}><span className="mono" style={{ fontSize: 10, width: 52 }}>{k.toUpperCase()}</span>
               <Sm disabled={busy} onClick={() => act({ type: 'hostSetKo', key: k, winner: m.a })}>{nameOf(m.a)} wins</Sm>
               <Sm disabled={busy} onClick={() => act({ type: 'hostSetKo', key: k, winner: m.b })}>{nameOf(m.b)} wins</Sm></Row>;
           })}

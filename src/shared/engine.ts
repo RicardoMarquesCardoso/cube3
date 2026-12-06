@@ -4,7 +4,7 @@
 // on the last committed state to display time-based transitions before they are committed.
 import { DEFAULT_DRAFT as D, Pos, cardsLeft, pickDurationMs, pickIndex, nextPosition, totalPicks, dirLabel } from '../domain/draft';
 import { Match, Round, roundRobin, standings } from '../domain/league';
-import { KoKey, KoMatch, semifinals, directFinal, reportKo, resolveGame3, finalFrom } from '../domain/knockout';
+import { KoKey, KoMatch, Playoff, reportKo, resolveGame3, finalFrom, playoffRound, playoffAdvance, bracketFor } from '../domain/knockout';
 import { tally, resolveRound } from '../domain/vote';
 import { FORMATS, CUBES, formatValidFor, formatName, cutSize, validN, MAX_PLAYERS, MIN_PLAYERS, FormatId } from '../domain/event';
 import { isProfile, nameOf } from '../domain/profiles';
@@ -28,7 +28,10 @@ export interface DraftState {
   durationMs: number; transferUntil: number; alarmed: boolean;
 }
 export interface LeagueState { schedule: Round[]; round: number; matches: Match[] }
-export interface KoState { sf1?: KoMatch | null; sf2?: KoMatch | null; final: KoMatch | null }
+export interface KoState {
+  sf1?: KoMatch | null; sf2?: KoMatch | null; final: KoMatch | null;
+  /** tiebreak playoff when a shared place crosses the cut */ po?: Playoff; tb?: Record<string, KoMatch>;
+}
 export interface EventState {
   v: 1; id: string; code: string; createdAt: number; phase: Phase; host: string; players: string[];
   cube: string | null; format: string | null; vote: VoteState | null; seats: string[];
@@ -241,30 +244,46 @@ function putMatch(s: EventState, m: Match) { s.league = { ...s.league!, matches:
 const inMatch = (m: { a: string; b: string }, p: string | null) => p === m.a || p === m.b;
 
 function lockTop(s: EventState, ctx: Ctx, tel: Tel[]) {
-  const order = standings(s.players, s.league!.matches, nameOf).map((x) => x.id);
+  const rows = standings(s.players, s.league!.matches, nameOf);
   const cut = cutSize(s.players.length);
-  tel.push({ type: 'league_completed', data: { top: order.slice(0, cut).join('|') } });
-  if (cut === 2) {
-    s.ko = { final: directFinal(order.slice(0, 2)) };
-    announce(s, 'TOP 2 LOCKED. ONE PLAYER WILL REMAIN.', ctx.now);
-    log(s, 'LEAGUE RESOLVED. FINAL PROTOCOL ENGAGED.');
-  } else {
-    const [sf1, sf2] = semifinals(order.slice(0, 4));
-    s.ko = { sf1, sf2, final: null };
-    announce(s, 'TOP 4 LOCKED. ONE PLAYER WILL REMAIN.', ctx.now);
-    log(s, 'LEAGUE RESOLVED. ELIMINATION PROTOCOL ENGAGED.');
-  }
   s.phase = 'ko';
   beep(s, 196, 0.6, 'sawtooth');
+  if (rows[cut] && rows[cut].rank === rows[cut - 1].rank) {
+    const seed = rows[cut - 1].rank;
+    const tied = rows.filter((r) => r.rank === seed).map((r) => r.id), above = rows.filter((r) => r.rank < seed).map((r) => r.id);
+    const r = playoffRound({ cut, seed, above, alive: tied, spots: cut - above.length, round: 0, keys: [], cur: [], byes: [] }, ctx.rng);
+    s.ko = { final: null, po: r.po, tb: Object.fromEntries(r.matches.map((m) => [m.key, m])) };
+    tel.push({ type: 'league_completed', data: { top: above.join('|'), tiebreak: tied.join('|'), spots: r.po.spots } });
+    announce(s, 'SHARED POSITION AT THE CUT. TIEBREAK REQUIRED.', ctx.now);
+    log(s, `TIEBREAK // ${tied.map(nameOf).join(' \u00B7 ')}`);
+    log(s, `${tied.length} SUBJECTS FOR ${r.po.spots} SLOT${r.po.spots > 1 ? 'S' : ''}. THE CUBE HAS PAIRED THEM.`);
+    return;
+  }
+  const order = rows.map((x) => x.id);
+  tel.push({ type: 'league_completed', data: { top: order.slice(0, cut).join('|') } });
+  s.ko = bracketFor(order, cut);
+  announce(s, cut === 2 ? 'TOP 2 LOCKED. ONE PLAYER WILL REMAIN.' : 'TOP 4 LOCKED. ONE PLAYER WILL REMAIN.', ctx.now);
+  log(s, cut === 2 ? 'LEAGUE RESOLVED. FINAL PROTOCOL ENGAGED.' : 'LEAGUE RESOLVED. ELIMINATION PROTOCOL ENGAGED.');
 }
+const KO_KEY = /^(sf1|sf2|final|po\d{1,2}_\d{1,2})$/;
 function koGet(s: EventState, key: KoKey): KoMatch {
   if (s.phase !== 'ko' || !s.ko) refuse('NOT_IN_ELIMINATION');
-  const m = s.ko![key]; if (!m) refuse('NO_SUCH_MATCH');
+  if (typeof key !== 'string' || !KO_KEY.test(key)) refuse('NO_SUCH_MATCH');
+  const k = s.ko!;
+  const m = key.startsWith('po') ? k.tb?.[key] : (k as unknown as Record<string, KoMatch | null | undefined>)[key];
+  if (!m) refuse('NO_SUCH_MATCH');
   return m!;
 }
 function koPut(s: EventState, m: KoMatch, ctx: Ctx, tel: Tel[], line: string) {
-  const ko: KoState = { ...s.ko!, [m.key]: m };
-  s.ko = ko; log(s, line);
+  let ko: KoState = m.key.startsWith('po') ? { ...s.ko!, tb: { ...s.ko!.tb, [m.key]: m } } : { ...s.ko!, [m.key]: m };
+  log(s, line);
+  if (ko.po && !ko.po.done && m.key.startsWith('po')) {
+    const r = playoffAdvance(ko.po, ko.tb ?? {}, ctx.rng);
+    ko = { ...ko, po: r.po, tb: { ...ko.tb, ...Object.fromEntries(r.newMatches.map((x) => [x.key, x])) }, ...(r.bracket ?? {}) };
+    if (r.msg) log(s, r.msg);
+    if (r.bracket) tel.push({ type: 'tiebreak_resolved', data: { qualified: r.po.alive.join('|') } });
+  }
+  s.ko = ko;
   if (!ko.final && ko.sf1 && ko.sf2) {
     const f = finalFrom(ko.sf1, ko.sf2);
     if (f) { s.ko = { ...ko, final: f }; log(s, `FINAL CONFIGURED: ${nameOf(f.a)} VS ${nameOf(f.b)}`); }

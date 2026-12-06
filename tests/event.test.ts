@@ -279,3 +279,105 @@ test('a protocol holds at most 10 subjects', async () => {
   const r = apply(state, secret, { type: 'join', player: 'zeca', tokenHash: 'z'.repeat(20) }, { now: 1, rng: Math.random, actor: null });
   assert.equal(!r.ok && r.error, 'PROTOCOL_FULL');
 });
+
+async function toLeague(sim: Sim, n: number) {
+  const ps = await lobby(sim, n);
+  await sim.must(ps[0], { type: 'startVote' });
+  await votes(sim, ps, () => 'MODERN');
+  await sim.must(ps[0], { type: 'toFormatVote' });
+  await sim.must(ps[0], { type: 'toSeating' });
+  await sim.must(ps[0], { type: 'beginDraft' });
+  await draft(sim, ps);
+  return ps;
+}
+async function playLeague(sim: Sim, ps: string[], score: (m: { a: string; b: string }) => [number, number]) {
+  for (;;) {
+    const s = await sim.state();
+    if (s.phase !== 'league') return;
+    const L = s.league!;
+    for (const m of L.matches.filter((x) => x.round === L.round + 1 && x.status === 'ready')) {
+      const [a, b] = score(m);
+      await sim.must(m.a, { type: 'matchStart', id: m.id });
+      await sim.must(m.a, { type: 'matchReport', id: m.id, a, b });
+      await sim.must(m.b, { type: 'matchConfirm', id: m.id });
+    }
+    await sim.must(ps[0], { type: 'nextRound' });
+  }
+}
+async function playKo(sim: Sim, pick: (m: { a: string; b: string }) => string) {
+  for (let g = 0; g < 40; g++) {
+    const s = await sim.state();
+    if (s.phase !== 'ko') return;
+    const all = [...Object.values(s.ko!.tb ?? {}), s.ko!.sf1, s.ko!.sf2, s.ko!.final].filter(Boolean) as any[];
+    const m = all.find((x) => x.status !== 'completed');
+    if (!m) throw new Error('stuck');
+    if (m.status === 'ready') { await sim.must(m.a, { type: 'koStart', key: m.key }); continue; }
+    const w = pick(m);
+    await sim.must(m.a, { type: 'koReport', key: m.key, a: w === m.a ? 2 : 0, b: w === m.b ? 2 : 0 });
+    await sim.must(m.b, { type: 'koConfirm', key: m.key });
+  }
+}
+
+test('standings: head-to-head before game difference; shared places', async () => {
+  const { standings } = await import('../src/domain/league');
+  const M = (id: string, a: string, b: string, sa: number, sb: number) => ({ id, round: 1, table: 1, a, b, status: 'completed' as const, score: { a: sa, b: sb } });
+  // A and B on 3 points; B beat A, A has better game difference → B first
+  const rows = standings(['A', 'B', 'C'], [M('1', 'A', 'C', 2, 0), M('2', 'B', 'A', 1, 1), M('3', 'B', 'C', 0, 2), M('4', 'A', 'B', 0, 2)]);
+  assert.equal(rows[0].id, 'B');
+  const flat = standings(['A', 'B', 'C', 'D'], [M('1', 'A', 'B', 1, 1), M('2', 'C', 'D', 1, 1)]);
+  assert.ok(flat.every((r) => r.rank === 1 && r.shared));
+});
+
+test('shared place across the cut: 4 tied for 2 slots → tiebreak → final → champion', async () => {
+  const sim = new Sim();
+  const ps = await toLeague(sim, 4);
+  await playLeague(sim, ps, () => [1, 1]);
+  let s = await sim.state();
+  assert.equal(s.phase, 'ko'); assert.ok(s.ko!.po); assert.equal(s.ko!.po!.spots, 2);
+  assert.equal(Object.keys(s.ko!.tb!).length, 2); assert.equal(s.ko!.final, null);
+  await playKo(sim, (m) => m.a);
+  s = await sim.state();
+  assert.equal(s.phase, 'champion'); assert.ok(s.ko!.po!.done);
+  assert.ok(sim.store.telemetry.some((t) => t.type === 'tiebreak_resolved'));
+});
+
+test('tiebreak with 3 tied for 1 slot uses a bye and a second round (8 players)', async () => {
+  const sim = new Sim();
+  const ps = await toLeague(sim, 8);
+  // three strong players (gui, zeca, lomba) beat everyone else and draw among themselves → 3 level at the top… we need a tie at the cut:
+  // make gui, zeca, lomba, miguel strong; miguel beats nobody among the strong; tie gui/zeca/lomba for places 1–3 and
+  // camelo/afonso/marques for 4th by drawing everything else.
+  const strong = ['gui', 'zeca', 'lomba'], mid = ['camelo', 'afonso', 'marques'];
+  await playLeague(sim, ps, (m) => {
+    const sa = strong.includes(m.a), sb = strong.includes(m.b);
+    if (sa && !sb) return [2, 0]; if (sb && !sa) return [0, 2];
+    const ma = mid.includes(m.a), mb = mid.includes(m.b);
+    if (ma && !mb) return [2, 0]; if (mb && !ma) return [0, 2];
+    return [1, 1];
+  });
+  let s = await sim.state();
+  assert.ok(s.ko!.po, 'tiebreak expected');
+  assert.equal(s.ko!.po!.spots, 1); assert.equal(s.ko!.po!.alive.length, 3);
+  assert.equal(s.ko!.po!.byes.length, 1); assert.equal(s.ko!.po!.cur.length, 1);
+  await playKo(sim, (m) => m.b);
+  s = await sim.state();
+  assert.equal(s.phase, 'champion'); assert.equal(s.ko!.po!.round, 2);
+  const sf = [s.ko!.sf1!.a, s.ko!.sf1!.b, s.ko!.sf2!.a, s.ko!.sf2!.b];
+  for (const p of strong) assert.ok(sf.includes(p));
+});
+
+test('odds: exact sums to the cut; IN/OUT only when certain', async () => {
+  const { advanceOdds, oddsLabel } = await import('../src/domain/odds');
+  const { roundRobin } = await import('../src/domain/league');
+  const ps = ['a', 'b', 'c', 'd', 'e'];
+  const sch = roundRobin(ps);
+  const o = advanceOdds(ps, sch, [], 2);
+  assert.equal(o.exact, true);
+  const sum = [...o.by.values()].reduce((x, y) => x + y.p, 0);
+  assert.ok(Math.abs(sum - 2) < 1e-9);
+  for (const v of o.by.values()) assert.ok(Math.abs(v.p - 0.4) < 1e-9);
+  const big = roundRobin(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']);
+  const o2 = advanceOdds(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'], big, [], 4);
+  assert.equal(o2.exact, false); assert.equal(o2.sims, 20000);
+  assert.equal(oddsLabel({ p: 1, sure: true }), 'IN'); assert.equal(oddsLabel({ p: 0.004, sure: false }), '<1%');
+});
