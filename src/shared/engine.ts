@@ -7,7 +7,7 @@ import { Match, Round, roundRobin, standings } from '../domain/league';
 import { KoKey, KoMatch, Playoff, reportKo, resolveGame3, finalFrom, playoffRound, playoffAdvance, bracketFor } from '../domain/knockout';
 import { tally, resolveRound } from '../domain/vote';
 import { FORMATS, CUBES, formatValidFor, formatName, cutSize, validN, MAX_PLAYERS, MIN_PLAYERS, FormatId } from '../domain/event';
-import { isProfile, nameOf } from '../domain/profiles';
+import { isProfile, isBot, nameOf } from '../domain/profiles';
 
 export const OVERLAY_MS = 1900;
 export const TRANSFER_MS = 1700;
@@ -54,12 +54,12 @@ export type Action =
   | { type: 'hostKick'; player: string } | { type: 'hostRelease'; player: string } | { type: 'hostTransfer'; player: string }
   | { type: 'hostForceConfirm'; player: string } | { type: 'hostSetMatch'; id: string; a: number; b: number }
   | { type: 'hostSetKo'; key: KoKey; a?: number; b?: number; winner?: string } | { type: 'hostCancel' }
-  | { type: 'hostSkipDraft'; scope: 'pick' | 'pack' | 'draft' };
+  | { type: 'hostSkipDraft'; scope: 'pick' | 'pack' | 'draft' } | { type: 'hostAddBot' };
 
 export const ACTION_TYPES = [
   'join', 'leave', 'tick', 'whoami', 'startVote', 'castVote', 'toFormatVote', 'toSeating', 'beginDraft', 'confirmPick', 'retract',
   'matchStart', 'matchReport', 'matchConfirm', 'matchDispute', 'nextRound', 'koStart', 'koReport', 'koGame3', 'koConfirm', 'koDispute',
-  'hostKick', 'hostRelease', 'hostTransfer', 'hostForceConfirm', 'hostSetMatch', 'hostSetKo', 'hostCancel', 'hostSkipDraft',
+  'hostKick', 'hostRelease', 'hostTransfer', 'hostForceConfirm', 'hostSetMatch', 'hostSetKo', 'hostCancel', 'hostSkipDraft', 'hostAddBot',
 ] as const;
 
 export interface Ctx { now: number; rng: () => number; actor: string | null }
@@ -164,6 +164,20 @@ export function advanceMut(s: EventState, now: number, tel: Tel[] = []): void {
           }
           changed = true;
         }
+      } else if (now >= d.startedAt && s.players.some((p) => isBot(p) && !d.confirmed[p])) {
+        const conf = { ...d.confirmed };
+        for (const p of s.players) if (isBot(p) && !conf[p]) {
+          conf[p] = true;
+          tel.push({ type: 'pick_confirmed', actor: p, data: { player: p, pack: d.pos.pack, pick: d.pos.pick, ms: now - d.startedAt, bot: true } });
+        }
+        s.draft = { ...d, confirmed: conf };
+        if (s.players.every((p) => conf[p])) {
+          s.draft = { ...s.draft, transferUntil: now + TRANSFER_MS };
+          tel.push({ type: 'pick_completed', data: { pack: d.pos.pack, pick: d.pos.pick, ms: now - d.startedAt } });
+          log(s, `ALL INPUTS RECEIVED. TRANSFER ${dirLabel(d.pos.pack)}`);
+          beep(s, 523, 0.25, 'triangle');
+        }
+        changed = true;
       } else if (!d.alarmed && now >= d.deadline && !s.players.every((p) => d.confirmed[p])) {
         const missing = s.players.filter((p) => !d.confirmed[p]).length;
         s.draft = { ...d, alarmed: true };
@@ -186,6 +200,7 @@ export function hasDue(s: EventState, now: number): boolean {
   if (s.phase === 'vote' && v && ((v.phase === 'reveal' || v.phase === 'decide') && now >= v.until)) return true;
   if (s.phase === 'draft' && d) {
     if (d.transferUntil) return now >= d.transferUntil;
+    if (now >= d.startedAt && s.players.some((p) => isBot(p) && !d.confirmed[p])) return true;
     return !d.alarmed && now >= d.deadline && !s.players.every((p) => d.confirmed[p]);
   }
   return false;
@@ -307,6 +322,70 @@ function koApply(s: EventState, m: KoMatch, p: NonNullable<KoMatch['pending']>, 
   } else {
     const r = resolveGame3(base, p.winner);
     koPut(s, r, ctx, tel, `SUDDEN DEATH RESOLVED. ${nameOf(p.winner === r.a ? r.b : r.a)} — DECOMMISSIONED`);
+  }
+}
+
+// ───────── test bots ─────────
+// Bots vote at once, confirm picks as soon as a pick starts (in advanceMut), counter-sign results
+// reported against them, and play bot-vs-bot matches by themselves (random 2–0 / 1–1 / 0–2).
+function randScore(rng: () => number): [number, number] { const r = rng(); return r < 0.4 ? [2, 0] : r < 0.6 ? [1, 1] : [0, 2]; }
+function botsAct(s: EventState, sec: Secret, ctx: Ctx, tel: Tel[]) {
+  if (!s.players.some(isBot)) return;
+  for (let guard = 0; guard < 20; guard++) {
+    let changed = false;
+    const v = s.vote;
+    if (s.phase === 'vote' && v && v.phase === 'open') {
+      const k = ballotKey(v);
+      for (const p of s.players) if (isBot(p) && !v.cast[p]) {
+        const choice = v.options[Math.floor(ctx.rng() * v.options.length)];
+        sec.ballots[k] = { ...(sec.ballots[k] ?? {}), [p]: choice };
+        s.vote = { ...s.vote!, cast: { ...s.vote!.cast, [p]: true } };
+        tel.push({ type: 'vote_cast', actor: p, data: voteData(v, choice, { player: p, round: v.round, bot: true }) });
+        changed = true;
+      }
+      if (changed && s.players.every((x) => s.vote!.cast[x])) resolveVote(s, sec, ctx, tel);
+    }
+    if (s.phase === 'league' && s.league) {
+      const L = s.league;
+      for (const m of L.matches.filter((x) => x.round === L.round + 1)) {
+        if (m.status === 'ready' && isBot(m.a) && isBot(m.b)) {
+          const [a, b] = randScore(ctx.rng);
+          putMatch(s, { ...m, status: 'completed', startedAt: ctx.now, reportedAt: ctx.now, score: { a, b }, reportedBy: m.a });
+          tel.push({ type: 'match_confirmed', actor: m.a, data: { match: m.id, a, b, bot: true } });
+          log(s, `T${m.table} // ${nameOf(m.a)} ${a}\u2013${b} ${nameOf(m.b)} \u2014 SIMULATED`);
+          changed = true;
+        } else if (m.status === 'awaiting_confirmation' && m.reportedBy) {
+          const opp = m.reportedBy === m.a ? m.b : m.a;
+          if (isBot(opp)) {
+            putMatch(s, { ...m, status: 'completed' });
+            tel.push({ type: 'match_confirmed', actor: opp, data: { match: m.id, player: opp, bot: true } });
+            log(s, `T${m.table} // ${nameOf(m.a)} ${m.score!.a}\u2013${m.score!.b} ${nameOf(m.b)} \u2014 COUNTER-SIGNED`);
+            changed = true;
+          }
+        }
+      }
+    }
+    if (s.phase === 'ko' && s.ko) {
+      const all = [...Object.values(s.ko.tb ?? {}), s.ko.sf1, s.ko.sf2, s.ko.final].filter(Boolean) as KoMatch[];
+      for (const m of all) {
+        if (s.phase !== 'ko') break;
+        if (m.status !== 'completed' && m.status !== 'awaiting_confirmation' && isBot(m.a) && isBot(m.b)) {
+          const w = ctx.rng() < 0.5 ? m.a : m.b;
+          tel.push({ type: 'ko_confirmed', actor: w, data: { match: m.key, winner: w, bot: true } });
+          koApply(s, { ...m, status: 'in_progress', startedAt: m.startedAt ?? ctx.now }, { kind: 'score', a: w === m.a ? 2 : 0, b: w === m.b ? 2 : 0 }, ctx, tel);
+          changed = true; break;
+        }
+        if (m.status === 'awaiting_confirmation' && m.pending && m.reportedBy) {
+          const opp = m.reportedBy === m.a ? m.b : m.a;
+          if (isBot(opp)) {
+            tel.push({ type: 'ko_confirmed', actor: opp, data: { match: m.key, player: opp, bot: true, ...m.pending } });
+            koApply(s, m, m.pending, ctx, tel);
+            changed = true; break;
+          }
+        }
+      }
+    }
+    if (!changed) return;
   }
 }
 
@@ -563,7 +642,7 @@ export function apply(state: EventState, secret: Secret, action: Action, ctx: Ct
       case 'hostTransfer': {
         host();
         const t = action.player;
-        if (!s.players.includes(t) || t === s.host) refuse('INVALID_PLAYER');
+        if (!s.players.includes(t) || t === s.host || isBot(t)) refuse('INVALID_PLAYER');
         s.host = t;
         tel.push({ type: 'operator_transferred', data: { player: t } });
         log(s, `OPERATOR ROLE TRANSFERRED TO ${nameOf(t)}`);
@@ -624,6 +703,18 @@ export function apply(state: EventState, secret: Secret, action: Action, ctx: Ct
         beep(s, 300, 0.2, 'sawtooth');
         break;
       }
+      case 'hostAddBot': {
+        host(); phase('lobby');
+        if (s.players.length >= MAX_PLAYERS) refuse('PROTOCOL_FULL');
+        const id = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `bot${n}`).find((b) => !s.players.includes(b));
+        if (!id) refuse('PROTOCOL_FULL');
+        s.players = [...s.players, id!];
+        tel.push({ type: 'player_joined', data: { player: id, bot: true } });
+        log(s, `SUBJECT ${N2(s.players.length)} // ${nameOf(id)} \u2014 SYNTHETIC SUBJECT INJECTED`);
+        beep(s, 660, 0.06);
+        if (s.players.length === MIN_PLAYERS) log(s, 'MINIMUM QUORUM REACHED. OPERATOR MAY INITIATE.');
+        break;
+      }
       case 'hostCancel': {
         host();
         if (s.phase === 'champion') refuse('ALREADY_RESOLVED');
@@ -635,6 +726,7 @@ export function apply(state: EventState, secret: Secret, action: Action, ctx: Ct
       }
       default: refuse('UNKNOWN_ACTION');
     }
+    botsAct(s, sec, ctx, tel);
   } catch (e) {
     if (e instanceof Refuse) return { ok: false, error: e.message };
     throw e;

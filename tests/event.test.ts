@@ -402,3 +402,69 @@ test('operator can skip a pick, a pack, or the whole draft (tests)', async () =>
   assert.equal(s.phase, 'league');
   assert.equal(sim.store.telemetry.filter((t) => t.type === 'draft_skipped').length, 3);
 });
+
+test('bots: 1 human + 7 bots play a whole event; bots vote, pick, counter-sign and play each other', async () => {
+  const sim = new Sim();
+  await sim.enter('gui');
+  let r = await sim.act('gui', { type: 'hostAddBot' }); assert.ok(r.ok);
+  for (let i = 0; i < 6; i++) await sim.must('gui', { type: 'hostAddBot' });
+  let s = await sim.state();
+  assert.equal(s.players.length, 8); assert.ok(s.players.includes('bot7'));
+  r = await sim.enter('zeca'); assert.ok(r.ok);
+  s = await sim.must('gui', { type: 'hostKick', player: 'bot7' });
+  assert.equal(s.players.length, 8);
+  r = await sim.act('gui', { type: 'hostTransfer', player: 'bot1' }); assert.equal(!r.ok && r.error, 'INVALID_PLAYER');
+  s = await sim.must('gui', { type: 'startVote' });
+  assert.equal(Object.keys(s.vote!.cast).length, 6, 'bots voted at once');
+  s = await sim.must('gui', { type: 'castVote', choice: 'VINTAGE' });
+  s = await sim.must('zeca', { type: 'castVote', choice: 'VINTAGE' });
+  for (let i = 0; i < 4 && s.vote!.phase !== 'done'; i++) {
+    sim.wait(4000); s = await sim.must('gui', { type: 'tick' });
+    if (s.vote!.phase === 'open') { await sim.must('gui', { type: 'castVote', choice: s.vote!.options[0] }); s = await sim.must('zeca', { type: 'castVote', choice: s.vote!.options[0] }); }
+  }
+  assert.equal(s.vote!.phase, 'done');
+  await sim.must('gui', { type: 'toFormatVote' });
+  await sim.must('gui', { type: 'toSeating' });
+  s = await sim.must('gui', { type: 'beginDraft' });
+  assert.equal(Object.keys(s.draft!.confirmed).length, 0, 'bots wait for the pick to start');
+  // humans pick; bots join in when the pick starts
+  for (let guard = 0; guard < 400; guard++) {
+    s = await sim.state();
+    if (s.phase !== 'draft') break;
+    const d = s.draft!;
+    if (d.transferUntil) { sim.t = Math.max(sim.t, d.transferUntil); await sim.must('gui', { type: 'tick' }); continue; }
+    if (sim.t < d.startedAt) sim.t = d.startedAt;
+    for (const p of ['gui', 'zeca']) if (!d.confirmed[p]) await sim.must(p, { type: 'confirmPick' });
+    s = await sim.state();
+    if (!s.draft!.transferUntil) { s = await sim.must('gui', { type: 'tick' }); }
+  }
+  s = await sim.state();
+  assert.equal(s.phase, 'league');
+  // league: bot-vs-bot matches already played; humans report, bots counter-sign
+  for (let guard = 0; guard < 20 && s.phase === 'league'; guard++) {
+    const L = s.league!;
+    for (const m of L.matches.filter((x) => x.round === L.round + 1 && x.status !== 'completed')) {
+      const h = ['gui', 'zeca'].includes(m.a) ? m.a : m.b;
+      if (m.status === 'ready') await sim.must(h, { type: 'matchStart', id: m.id });
+      const cur = (await sim.state()).league!.matches.find((x) => x.id === m.id)!;
+      if (cur.status === 'in_progress') await sim.must(h, { type: 'matchReport', id: m.id, a: h === m.a ? 2 : 0, b: h === m.b ? 2 : 0 });
+      const after = (await sim.state()).league!.matches.find((x) => x.id === m.id)!;
+      if (after.status === 'awaiting_confirmation') await sim.must(h === m.a ? m.b : m.a, { type: 'matchConfirm', id: m.id });
+    }
+    s = await sim.must('gui', { type: 'nextRound' });
+  }
+  assert.equal(s.phase, 'ko');
+  for (let guard = 0; guard < 30 && s.phase === 'ko'; guard++) {
+    const all = [...Object.values(s.ko!.tb ?? {}), s.ko!.sf1, s.ko!.sf2, s.ko!.final].filter(Boolean) as any[];
+    const m = all.find((x) => x.status !== 'completed');
+    if (!m) break;
+    const h = ['gui', 'zeca'].find((p) => p === m.a || p === m.b)!;
+    assert.ok(h, 'only matches with humans are left');
+    if (m.status === 'ready') { s = await sim.must(h, { type: 'koStart', key: m.key }); continue; }
+    const other = h === m.a ? m.b : m.a;
+    s = await sim.must(h, { type: 'koReport', key: m.key, a: h === m.a ? 2 : 0, b: h === m.b ? 2 : 0 });
+    if (!other.startsWith('bot')) s = await sim.must(other, { type: 'koConfirm', key: m.key });
+  }
+  assert.equal(s.phase, 'champion');
+  assert.ok(sim.store.telemetry.some((t) => t.type === 'pick_confirmed' && t.data.bot));
+});

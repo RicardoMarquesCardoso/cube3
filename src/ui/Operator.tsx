@@ -22,6 +22,7 @@ const Sm = (p: { onClick: () => void; children: React.ReactNode; disabled?: bool
 
 export function OperatorPanel({ s, me, act, busy, onClose }: { s: EventState; me: string; act: (a: Action) => void; busy: boolean; onClose: () => void }) {
   const others = s.players.filter((p) => p !== me);
+  const humans = others.filter((p) => !/^bot\d$/.test(p));
   const [pick, setPick] = useState<string | null>(null);
   const L = s.league, cur = L ? L.matches.filter((m) => m.round <= L.round + 1).slice().reverse() : [];
   return (
@@ -66,18 +67,25 @@ export function OperatorPanel({ s, me, act, busy, onClose }: { s: EventState; me
           })}
         </div>
       )}
+      {s.phase === 'lobby' && (
+        <div className="panel col" style={{ gap: 8 }}>
+          <span className="mono label">TEST BOTS ({s.players.filter((p) => /^bot\d$/.test(p)).length})</span>
+          <Row><Sm disabled={busy || s.players.length >= 10} onClick={() => act({ type: 'hostAddBot' })}>+ Add bot</Sm></Row>
+          <span className="mono note">Bots vote and pick instantly, counter-sign results against them and play bot-vs-bot matches alone. Remove them below.</span>
+        </div>
+      )}
       {s.phase === 'lobby' && others.length > 0 && (
         <div className="panel col" style={{ gap: 8 }}>
           <span className="mono label">REMOVE FROM LOBBY</span>
           <Row>{others.map((p) => <Sm key={p} disabled={busy} onClick={() => act({ type: 'hostKick', player: p })}>{nameOf(p)}</Sm>)}</Row>
         </div>
       )}
-      {others.length > 0 && (
+      {humans.length > 0 && (
         <div className="panel col" style={{ gap: 8 }}>
           <span className="mono label">RELEASE AN IDENTITY (NEW PHONE / DEAD BATTERY)</span>
-          <Row>{others.map((p) => <Sm key={p} disabled={busy} onClick={() => act({ type: 'hostRelease', player: p })}>{nameOf(p)}</Sm>)}</Row>
+          <Row>{humans.map((p) => <Sm key={p} disabled={busy} onClick={() => act({ type: 'hostRelease', player: p })}>{nameOf(p)}</Sm>)}</Row>
           <span className="mono label">TRANSFER OPERATOR ROLE</span>
-          <Row>{others.map((p) => <Sm key={p} disabled={busy} onClick={() => { act({ type: 'hostTransfer', player: p }); onClose(); }}>{nameOf(p)}</Sm>)}</Row>
+          <Row>{humans.map((p) => <Sm key={p} disabled={busy} onClick={() => { act({ type: 'hostTransfer', player: p }); onClose(); }}>{nameOf(p)}</Sm>)}</Row>
         </div>
       )}
       {s.phase !== 'champion' && <HoldButton label="HOLD · TERMINATE PROTOCOL" disabled={busy} onDone={() => { act({ type: 'hostCancel' }); onClose(); }} />}

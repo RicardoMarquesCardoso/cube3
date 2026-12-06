@@ -13,4 +13,7 @@ export const ROSTER: Profile[] = [
   { id: 'fantasma', name: 'FANTASMA' },
 ];
 export const isProfile = (id: unknown): id is string => typeof id === 'string' && ROSTER.some((p) => p.id === id);
-export const nameOf = (id: string | null | undefined) => (id ? ROSTER.find((p) => p.id === id)?.name ?? id : '—');
+export const nameOf = (id: string | null | undefined) =>
+  id ? (isBot(id) ? `BOT-0${id.slice(3)}` : ROSTER.find((p) => p.id === id)?.name ?? id) : '\u2014';
+/** Test bots added by the operator: bot1…bot9. */
+export const isBot = (id: string | null | undefined): boolean => !!id && /^bot\d$/.test(id);
