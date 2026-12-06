@@ -1,0 +1,24 @@
+{
+  "name": "cube3",
+  "private": true,
+  "version": "1.0.0",
+  "description": "CUBE³ — host and organiser for in-person Magic: The Gathering Cube drafts (multiplayer).",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node scripts/test.mjs",
+    "typecheck": "tsc -p tsconfig.json",
+    "dev": "node scripts/dev-server.mjs"
+  },
+  "dependencies": {
+    "react": "19.2.8",
+    "react-dom": "19.2.8"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "typescript": "6.0.3",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@types/node": "^24.0.0"
+  }
+}

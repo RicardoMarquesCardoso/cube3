@@ -1,0 +1,306 @@
+import { Component, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { Action, EventState, Phase } from '../shared/engine';
+import { advance, hasDue } from '../shared/engine';
+import { nameOf } from '../domain/profiles';
+import * as life from '../domain/life';
+import * as net from '../client/net';
+import { Background, Damage, tone } from './Fx';
+import { Aborted, Champion, Cancelled, Ctx, Draft, Entry, Knockout, League, Lobby, Seating, Select, Vote } from './Screens';
+import { LifeCounter, LifeOp } from './LifeCounter';
+import { OperatorPanel } from './Operator';
+
+type Local = 'entry' | 'select' | 'aborted' | 'event';
+type Skin = Phase | 'entry' | 'select' | 'aborted';
+const STAGE: Record<Skin, number> = { entry: 0, select: 0, lobby: 0, vote: 1, seating: 1, draft: 2, league: 3, ko: 4, champion: 1, aborted: 4, cancelled: 4 };
+const ACCENT: Record<Skin, [string, string]> = {
+  entry: ['#36E3FF', '#8B6CFF'], select: ['#36E3FF', '#8B6CFF'], lobby: ['#36E3FF', '#8B6CFF'], vote: ['#9B7DFF', '#36E3FF'],
+  seating: ['#36E3FF', '#8B6CFF'], draft: ['#FFB020', '#8B6CFF'], league: ['#FF2E88', '#8B6CFF'], ko: ['#FF3B30', '#8B6CFF'],
+  champion: ['#F2D27A', '#FFF3C4'], aborted: ['#7D8A99', '#8B6CFF'], cancelled: ['#7D8A99', '#8B6CFF'],
+};
+const PILL: Record<Skin, string> = { entry: 'STANDBY', select: 'REGISTRY', lobby: 'LOBBY', vote: 'ELECTION', seating: 'SEATING', draft: 'DRAFT', league: 'LEAGUE', ko: 'ELIMINATION', champion: 'RESOLVED', aborted: 'OFFLINE', cancelled: 'OFFLINE' };
+const INTEGRITY: Record<Skin, number> = { entry: 71, select: 69, lobby: 66, vote: 61, seating: 58, draft: 49, league: 37, ko: 19, champion: 88, aborted: 12, cancelled: 12 };
+const DUR = ['18s', '15s', '12s', '10s', '8s'];
+
+const ERR: Record<string, string> = {
+  IDENTITY_IN_USE: 'IDENTITY ACTIVE ON ANOTHER DEVICE. ASK THE OPERATOR TO RELEASE IT.',
+  DEVICE_HAS_IDENTITY: 'THIS DEVICE ALREADY HOLDS ANOTHER IDENTITY IN THE PROTOCOL.',
+  WRONG_PHASE: 'A PROTOCOL IS ALREADY RUNNING WITHOUT YOU. YOU MAY WATCH IT.',
+  PROTOCOL_FULL: 'PROTOCOL FULL. 10 SUBJECTS MAXIMUM.',
+  NOT_A_PARTICIPANT: 'THIS DEVICE IS NOT LINKED TO A SUBJECT OF THIS PROTOCOL.',
+  OPERATOR_ONLY: 'OPERATOR ONLY.',
+  LINK_DOWN: 'NO LINK TO THE CUBE. CHECK YOUR CONNECTION AND TRY AGAIN.',
+  BUSY_RETRY: 'THE CUBE IS BUSY. TRY AGAIN.',
+  OPPONENT_MUST_CONFIRM: 'YOUR OPPONENT MUST COUNTER-SIGN.',
+  PICK_NOT_STARTED: 'STAND BY. THE PICK HAS NOT STARTED.',
+  ROUND_IN_PROGRESS: 'ROUND STILL IN PROGRESS.',
+  PROTOCOL_CANCELLED: 'PROTOCOL TERMINATED.',
+};
+const errText = (e?: string) => (e ? ERR[e] ?? `REQUEST REFUSED // ${e}` : 'UNKNOWN ERROR');
+const glitch = (t: string) => { const m: Record<string, string> = { A: '4', E: '3', I: '1', O: '0', S: '5', T: '7' }; return t.split('').map((c, i) => (i % 3 === 0 && m[c] ? m[c] : i % 11 === 5 ? '▓' : c)).join(''); };
+
+export class Boundary extends Component<{ children: ReactNode }, { err: boolean }> {
+  state = { err: false };
+  static getDerivedStateFromError() { return { err: true }; }
+  componentDidCatch(e: unknown) { console.error(e); }
+  render() {
+    if (!this.state.err) return this.props.children;
+    return (
+      <div className="app" style={{ ['--a' as string]: '#FF3B30' }}>
+        <main className="scr lay"><div className="col fillv" style={{ gap: 18 }}>
+          <div className="mono label">SYSTEM FAILURE</div>
+          <h1 className="glitch">THE INTERFACE CRASHED.</h1>
+          <p className="mono note">THE PROTOCOL IS SAFE ON THE SERVER. RELOAD TO RECONNECT.</p>
+          <button className="btn solid" onClick={() => location.reload()}>Reload</button>
+        </div></main>
+      </div>
+    );
+  }
+}
+
+interface Snap { id: string; version: number; state: EventState }
+
+export function App() {
+  const [screen, setScreen] = useState<Local>('entry');
+  const [snap, setSnapRaw] = useState<Snap | null>(null);
+  const [me, setMe] = useState<string | null>(null);
+  const [sel, setSel] = useState<string | null>(null);
+  const [active, setActive] = useState<EventState | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [toast, setToast] = useState<{ text: string; until: number } | null>(null);
+  const [selErr, setSelErr] = useState<string | null>(null);
+  const [canWatch, setCanWatch] = useState(false);
+  const [myVote, setMyVote] = useState<string | null>(null);
+  const [sound, setSound] = useState(true);
+  const [link, setLink] = useState<net.LinkState>('polling');
+  const [ops, setOps] = useState(false);
+  const [counter, setCounter] = useState<{ key: string; bottom: string; top: string } | null>(null);
+  const [lives, setLives] = useState<Record<string, life.Counter>>({});
+  const [annSeen, setAnnSeen] = useState(0);
+  const [now, setNow] = useState(net.now());
+  const [localLog, setLocalLog] = useState<string[]>(['INITIALIZING CUBE PROTOCOL...']);
+  const played = useRef(-1);
+  const resume = useMemo(() => net.session.get(), []);
+
+  const say = (line: string) => setLocalLog((l) => [line, ...l].slice(0, 4));
+  const setSnap = useCallback((s: Snap) => {
+    setSnapRaw((cur) => (cur && cur.id === s.id && cur.version > s.version ? cur : s));
+  }, []);
+
+  // clock
+  useEffect(() => { const t = setInterval(() => setNow(net.now()), 100); return () => clearInterval(t); }, []);
+  useEffect(() => { void net.ping(); const t = setInterval(() => void net.ping(), 60000); return () => clearInterval(t); }, []);
+
+  // live state for the current event
+  const eventId = snap?.id;
+  useEffect(() => {
+    if (!eventId || screen !== 'event') return;
+    return net.watch(eventId, setSnap, setLink);
+  }, [eventId, screen, setSnap]);
+
+  // registry: show the active protocol while choosing an identity
+  useEffect(() => {
+    if (screen !== 'select') return;
+    let off = false;
+    const pull = async () => { const a = await net.fetchActive(); if (!off) setActive(a?.state ?? null); };
+    void pull(); const t = setInterval(pull, 4000);
+    return () => { off = true; clearInterval(t); };
+  }, [screen]);
+
+  const view = useMemo(() => (snap ? advance(snap.state, now) : null), [snap, now]);
+  const s = view;
+  const skin: Skin = screen === 'event' && s ? s.phase : screen === 'event' ? 'lobby' : screen;
+
+  // sounds: play what the server queued, never the backlog from before we arrived
+  useEffect(() => {
+    if (!s) return;
+    const top = s.fx.length ? s.fx[s.fx.length - 1].id : 0;
+    if (played.current < 0) { played.current = top; return; }
+    for (const f of s.fx) if (f.id > played.current) { if (sound) tone(f.f, f.d, f.type); played.current = f.id; }
+  }, [s?.fxSeq]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // announcements: only fresh ones
+  useEffect(() => { if (snap && annSeen === 0) setAnnSeen(snap.state.announce && snap.state.announce.until > net.now() ? snap.state.announce.seq - 1 : snap.state.announce?.seq ?? 0); }, [snap, annSeen]);
+  const overlay = s?.announce && s.announce.seq > annSeen && now < s.announce.until ? s.announce : null;
+
+  // calls
+  const inflight = useRef(false);
+  const act = useCallback(async (a: Action, quiet = false) => {
+    if (!snap) return;
+    if (!quiet) { if (inflight.current) return; inflight.current = true; setBusy(true); }
+    const r = await net.act(snap.id, a);
+    if (r.state && r.eventId && typeof r.version === 'number') setSnap({ id: r.eventId, version: r.version, state: r.state });
+    if (r.reply && 'myVote' in r.reply) setMyVote(r.reply.myVote ?? null);
+    if (!r.ok && !quiet) setToast({ text: errText(r.error), until: Date.now() + 4000 });
+    if (!quiet) { inflight.current = false; setBusy(false); }
+    return r;
+  }, [snap, setSnap]);
+
+  // commit due time-based transitions (one phone at a time, staggered by seat)
+  const lastTick = useRef(0);
+  useEffect(() => {
+    if (!snap || screen !== 'event') return;
+    if (!hasDue(snap.state, now)) return;
+    const idx = Math.max(0, me ? snap.state.players.indexOf(me) : 9);
+    if (Date.now() - lastTick.current < 1500 + idx * 250) return;
+    lastTick.current = Date.now();
+    void act({ type: 'tick' }, true);
+  }, [now, snap, me, screen, act]);
+
+  // my own sealed vote after a reload
+  const voteKey = s?.vote ? `${s.vote.kind}${s.vote.round}` : '';
+  useEffect(() => { if (voteKey && me) void act({ type: 'whoami' }, true); else setMyVote(null); }, [voteKey, me]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // keep the screen awake while drafting or counting life (re-acquire when the tab comes back)
+  const wake = screen === 'event' && (s?.phase === 'draft' || !!counter);
+  useEffect(() => {
+    if (!wake || !('wakeLock' in navigator)) return;
+    let lock: { release(): Promise<void> } | null = null, off = false;
+    const get = () => { (navigator as unknown as { wakeLock: { request(t: string): Promise<{ release(): Promise<void> }> } }).wakeLock.request('screen').then((l) => { if (off) void l.release(); else lock = l; }).catch(() => {}); };
+    get();
+    const vis = () => { if (document.visibilityState === 'visible') get(); };
+    document.addEventListener('visibilitychange', vis);
+    return () => { off = true; document.removeEventListener('visibilitychange', vis); void lock?.release().catch(() => {}); };
+  }, [wake]);
+
+  // ───────── navigation ─────────
+  const join = async (player: string) => {
+    setBusy(true); setSelErr(null); setCanWatch(false);
+    const r = await net.enter(player);
+    setBusy(false);
+    if (r.ok && r.eventId && r.state && typeof r.version === 'number') {
+      net.session.set({ eventId: r.eventId, player });
+      played.current = -1; setAnnSeen(0);
+      setMe(player); setSnap({ id: r.eventId, version: r.version, state: r.state }); setScreen('event');
+      return true;
+    }
+    setSelErr(errText(r.error));
+    if (r.error === 'WRONG_PHASE' && r.eventId) setCanWatch(true);
+    return false;
+  };
+  const watchActive = async () => {
+    const a = await net.fetchActive();
+    if (!a) return;
+    net.session.set({ eventId: a.id, player: null });
+    played.current = -1; setAnnSeen(0); setMe(null); setSnap(a); setScreen('event');
+  };
+  const reconnect = async () => {
+    if (!resume) return false;
+    setBusy(true);
+    const ev = await net.fetchEvent(resume.eventId);
+    setBusy(false);
+    if (!ev) { net.session.clear(); return false; }
+    played.current = -1; setAnnSeen(0); setSnap(ev); setScreen('event');
+    if (!resume.player) { setMe(null); return true; }
+    const r = await net.act(ev.id, { type: 'whoami' });
+    if (r.reply?.me === resume.player) { setMe(resume.player); return true; }
+    // identity was released or this device was replaced: try to take it back
+    if (ev.state.players.includes(resume.player) && (await join(resume.player))) return true;
+    setMe(null); say('IDENTITY NOT LINKED TO THIS DEVICE. WATCHING.');
+    return true;
+  };
+  const leaveToEntry = () => {
+    net.session.clear(); setSnapRaw(null); setMe(null); setCounter(null); setOps(false); setSel(null); setScreen('entry');
+    say('PROTOCOL CLOSED. THE CUBE WAITS.');
+  };
+  // after leaving the lobby or being removed, drop back to the registry
+  useEffect(() => {
+    if (screen === 'event' && s && me && s.phase === 'lobby' && !s.players.includes(me) && !busy) {
+      net.session.clear(); setSnapRaw(null); setMe(null); setScreen('select'); say('DISCONNECTED FROM LOBBY.');
+    }
+  }, [screen, s, me, busy]);
+
+  const lifeOp = (o: LifeOp) => {
+    if (o.type === 'closeCounter') { setCounter(null); return; }
+    if (!counter) return;
+    setLives((m) => {
+      const c = m[counter.key] ?? life.newCounter();
+      const n = o.type === 'lifeAdjust' ? life.adjust(c, o.side, o.delta, Date.now())
+        : o.type === 'lifeSet' ? life.setManual(c, o.side, o.value, Date.now())
+        : o.type === 'lifeUndo' ? life.undo(c) : life.reset();
+      return { ...m, [counter.key]: n };
+    });
+  };
+  const openCounter = (key: string, bottom: string, top: string) => {
+    setLives((m) => (m[key] ? m : { ...m, [key]: life.newCounter() }));
+    setCounter({ key, bottom, top });
+  };
+
+  // ───────── render ─────────
+  const stage = STAGE[skin], [a, b] = ACCENT[skin];
+  const integrity = Math.max(7, INTEGRITY[skin] - (Math.floor(now / 900) % 5));
+  const fps = Math.max(3, 24 - stage * 4 - (Math.floor(now / 700) % 4));
+  const log = screen === 'event' && s ? s.log.slice(0, 4) : localLog;
+  const ctx: Ctx | null = s ? { s, me, now, busy, myVote, act: (x) => void act(x), openCounter } : null;
+  const isHost = !!s && !!me && s.host === me && s.phase !== 'champion' && s.phase !== 'cancelled';
+  const linkLabel = link === 'live' ? 'LIVE' : link === 'polling' ? 'SYNC' : 'NO LINK';
+
+  return (
+    <div className={`app ${counter ? '' : 'jolt'}`} style={{ ['--a' as string]: a, ['--b' as string]: b, animationDuration: DUR[stage] }}>
+      <Background fps={fps} />
+      <Damage stage={stage} accent={a} />
+      <header className="bar lay">
+        <div>
+          <div className="logo">CUBE<b>{'³'}</b></div>
+          <div className="sub mono brown">
+            {s ? `${s.code} · ` : ''}{s?.cube ? `${s.cube} · ` : ''}
+            {screen === 'event' ? <span style={{ color: link === 'down' ? '#FF3B30' : link === 'polling' ? '#FFB020' : '#7D8A99' }}>{linkLabel} {'·'} </span> : null}
+            INTEGRITY <span style={{ color: integrity < 30 ? '#FF3B30' : integrity < 55 ? '#FFB020' : '#7D8A99' }}>{integrity}%</span>
+          </div>
+        </div>
+        <div className="row">
+          {isHost && <button className="pill mono" style={{ background: 'none', cursor: 'pointer', minHeight: 30 }} onClick={() => setOps(true)} aria-label="Operator console">OPS</button>}
+          <span className="pill mono">{me && screen === 'event' ? nameOf(me) : PILL[skin]}</span>
+          <button className="iconbtn" aria-label={sound ? 'Mute sound' : 'Enable sound'} onClick={() => setSound(!sound)}>
+            <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
+              <path d="M4 9h4l5-4v14l-5-4H4z" />
+              {sound ? <path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11" /> : <path d="M17 9l5 6M22 9l-5 6" />}
+            </svg>
+          </button>
+        </div>
+      </header>
+      <main className={`scr lay ${stage >= 4 ? 'desync' : ''}`}>
+        {screen === 'entry' && <Entry resume={resume ? (resume.player ? nameOf(resume.player) : 'spectator') : null}
+          onEnter={async () => { tone(440, 0.2, 'sine'); if (resume && (await reconnect())) return; setScreen('select'); say('SUBJECT REGISTRY LOADED. SELECT YOUR IDENTITY.'); }}
+          onAbort={() => { setScreen('aborted'); say('CONNECTION TERMINATED BY SUBJECT.'); }} />}
+        {screen === 'aborted' && <Aborted onReconnect={() => { setScreen('entry'); say('RECONNECTING TO CUBE...'); }} />}
+        {screen === 'select' && <Select sel={sel} onSel={(id) => { setSel(id); if (sound) tone(640, 0.05); }} active={active} busy={busy} error={selErr}
+          onLock={() => sel && void join(sel)} onWatch={canWatch || (active && active.phase !== 'lobby') ? () => void watchActive() : null} />}
+        {screen === 'event' && ctx && s && (
+          <>
+            {!me && s.phase !== 'champion' && s.phase !== 'cancelled' && <div className="pending mono" style={{ padding: 8 }}>SPECTATOR MODE // READ ONLY</div>}
+            {s.phase === 'lobby' && <Lobby {...ctx} />}
+            {s.phase === 'vote' && s.vote && <Vote {...ctx} />}
+            {s.phase === 'seating' && <Seating {...ctx} />}
+            {s.phase === 'draft' && s.draft && <Draft {...ctx} />}
+            {s.phase === 'league' && s.league && <League {...ctx} />}
+            {s.phase === 'ko' && s.ko && <Knockout {...ctx} />}
+            {s.phase === 'champion' && <Champion s={s} onNew={leaveToEntry} />}
+            {s.phase === 'cancelled' && <Cancelled s={s} onNew={leaveToEntry} />}
+          </>
+        )}
+      </main>
+      <footer className="log mono lay" aria-live="off">
+        {log.map((l, i) => (
+          <div key={i} style={{ color: i === 0 ? a : '#5E6B7A', opacity: 1 - i * 0.18 }}>
+            {'> '}<span aria-hidden={i > 0 && Math.floor(now / 1400) % 9 === i ? 'true' : undefined}>{i > 0 && Math.floor(now / 1400) % 9 === i ? glitch(l) : l}</span>
+          </div>
+        ))}
+      </footer>
+      {toast && Date.now() < toast.until && (
+        <button className="mono" role="alert" onClick={() => setToast(null)}
+          style={{ position: 'absolute', left: 12, right: 12, bottom: 90, zIndex: 50, padding: '12px 14px', background: '#1a0606', border: '1px solid #FF3B30', color: '#F0C8C4', fontSize: 11, letterSpacing: '.08em', textAlign: 'left', cursor: 'pointer' }}>
+          {toast.text}
+        </button>
+      )}
+      {counter && <LifeCounter counter={lives[counter.key] ?? life.newCounter()} top={counter.top} bottom={counter.bottom} now={Date.now()} d={lifeOp} />}
+      {ops && s && me && <OperatorPanel s={s} me={me} act={(x) => void act(x)} busy={busy} onClose={() => setOps(false)} />}
+      {overlay && (
+        <button className="overlay" onClick={() => setAnnSeen(overlay.seq)}>
+          <div className="stripes" style={{ width: 120, height: 6, opacity: 0.7 }} />
+          <span className="t glitch">{overlay.text}</span>
+          <span className="mono" style={{ fontSize: 10, color: 'var(--dim)', letterSpacing: '.2em' }}>TAP TO SKIP</span>
+        </button>
+      )}
+    </div>
+  );
+}

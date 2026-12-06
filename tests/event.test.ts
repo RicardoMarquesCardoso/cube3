@@ -1,0 +1,281 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { Sim } from './helpers';
+import { ROSTER } from '../src/domain/profiles';
+import { advance, hasDue, EventState } from '../src/shared/engine';
+import { totalPicks } from '../src/domain/draft';
+import { standings } from '../src/domain/league';
+
+const players = (n: number) => ROSTER.slice(0, n).map((p) => p.id);
+
+async function lobby(sim: Sim, n: number) {
+  const ps = players(n);
+  for (const p of ps) { const r = await sim.enter(p); assert.ok(r.ok, `enter ${p}: ${!r.ok && r.error}`); }
+  return ps;
+}
+async function votes(sim: Sim, ps: string[], choose: (p: string, i: number, s: EventState) => string) {
+  let s = await sim.state();
+  for (const [i, p] of ps.entries()) s = await sim.must(p, { type: 'castVote', choice: choose(p, i, s) });
+  return s;
+}
+async function draft(sim: Sim, ps: string[]) {
+  let picks = 0;
+  for (;;) {
+    let s = await sim.state();
+    if (s.phase !== 'draft') break;
+    const d = s.draft!;
+    if (d.transferUntil) { sim.t = Math.max(sim.t, d.transferUntil); await sim.must(ps[0], { type: 'tick' }); continue; }
+    if (sim.t < d.startedAt) sim.t = d.startedAt;
+    for (const p of ps) if (!d.confirmed[p]) s = await sim.must(p, { type: 'confirmPick' });
+    picks++;
+    sim.wait(1);
+  }
+  return picks;
+}
+async function league(sim: Sim, ps: string[]) {
+  for (;;) {
+    const s = await sim.state();
+    if (s.phase !== 'league') return;
+    const L = s.league!;
+    for (const m of L.matches.filter((x) => x.round === L.round + 1 && x.status === 'ready')) {
+      await sim.must(m.a, { type: 'matchStart', id: m.id });
+      sim.wait(60_000);
+      const r = sim.rng(), [a, b] = r < 0.4 ? [2, 0] : r < 0.6 ? [1, 1] : [0, 2];
+      await sim.must(m.b, { type: 'matchReport', id: m.id, a, b });
+      await sim.must(m.a, { type: 'matchConfirm', id: m.id });
+    }
+    await sim.must(ps[ps.length - 1], { type: 'nextRound' });
+  }
+}
+async function ko(sim: Sim) {
+  for (let guard = 0; guard < 20; guard++) {
+    const s = await sim.state();
+    if (s.phase !== 'ko') return;
+    for (const key of ['sf1', 'sf2', 'final'] as const) {
+      const m = s.ko![key];
+      if (!m || m.status === 'completed') continue;
+      if (m.status === 'ready') { await sim.must(m.a, { type: 'koStart', key }); break; }
+      if (m.status === 'in_progress') {
+        // first semi goes to game 3 to exercise the path
+        const tie = key === 'sf1';
+        await sim.must(m.a, { type: 'koReport', key, a: tie ? 1 : 2, b: tie ? 1 : 0 });
+        await sim.must(m.b, { type: 'koConfirm', key }); break;
+      }
+      if (m.status === 'game3') { await sim.must(m.b, { type: 'koGame3', key, winner: m.b }); await sim.must(m.a, { type: 'koConfirm', key }); break; }
+    }
+  }
+}
+
+for (const n of [4, 5, 8, 10]) {
+  test(`full event with ${n} players`, async () => {
+    const sim = new Sim();
+    const ps = await lobby(sim, n);
+    let s = await sim.state();
+    assert.equal(s.players.length, n); assert.equal(s.host, ps[0]);
+    s = await sim.must(ps[0], { type: 'startVote' });
+    assert.equal(s.phase, 'vote');
+    s = await votes(sim, ps, () => 'VINTAGE');
+    assert.equal(s.cube, 'VINTAGE');
+    s = await sim.must(ps[1], { type: 'toFormatVote' });
+    assert.equal(s.format, 'champions'); assert.equal(s.vote!.by, 'only');
+    s = await sim.must(ps[2], { type: 'toSeating' });
+    assert.deepEqual([...s.seats].sort(), [...ps].sort());
+    await sim.must(ps[0], { type: 'beginDraft' });
+    const picks = await draft(sim, ps);
+    assert.equal(picks, totalPicks());
+    s = await sim.state();
+    assert.equal(s.phase, 'league');
+    assert.equal(s.league!.schedule.length, n % 2 === 0 ? n - 1 : n);
+    await league(sim, ps);
+    s = await sim.state();
+    assert.equal(s.phase, 'ko');
+    if (n >= 6) assert.ok(s.ko!.sf1 && s.ko!.sf2); else assert.ok(!s.ko!.sf1 && s.ko!.final);
+    const top = standings(s.players, s.league!.matches).map((x) => x.id);
+    if (n < 6) assert.deepEqual([s.ko!.final!.a, s.ko!.final!.b], top.slice(0, 2));
+    else assert.deepEqual([s.ko!.sf1!.a, s.ko!.sf1!.b, s.ko!.sf2!.a, s.ko!.sf2!.b], [top[0], top[3], top[1], top[2]]);
+    await ko(sim);
+    s = await sim.state();
+    assert.equal(s.phase, 'champion');
+    assert.ok(s.champion && ps.includes(s.champion));
+    const row = await sim.store.load(sim.eventId);
+    assert.equal(sim.store.rows.get(sim.eventId)!.active, false, 'finished event no longer active');
+    const types = new Set(sim.store.telemetry.map((t) => t.type));
+    for (const t of ['player_joined', 'event_created', 'vote_cast', 'vote_resolved', 'seating_assigned', 'pick_started', 'pick_confirmed', 'pick_completed', 'draft_completed', 'match_started', 'match_reported', 'match_confirmed', 'league_completed', 'ko_confirmed', 'event_completed'])
+      assert.ok(types.has(t), `telemetry ${t}`);
+    assert.ok(sim.store.telemetry.filter((t) => t.type === 'pick_confirmed').every((t) => (t.data.ms as number) >= 0), 'no negative pick times');
+    assert.ok(row);
+  });
+}
+
+test('a new protocol opens after the champion', async () => {
+  const sim = new Sim();
+  await lobby(sim, 4);
+  const first = sim.eventId;
+  sim.store.rows.get(first)!.active = false;
+  const r = await sim.enter('gui');
+  assert.ok(r.ok); assert.notEqual(r.eventId, first); assert.equal(r.state!.host, 'gui');
+});
+
+test('identity, operator and participant checks', async () => {
+  const sim = new Sim();
+  const ps = await lobby(sim, 4);
+  // same profile from another device is refused; same device is welcome back
+  let r = await sim.enter('zeca', 'tok_other_device_xxxxxxxxxxxx');
+  assert.equal(!r.ok && r.error, 'IDENTITY_IN_USE');
+  r = await sim.enter('zeca'); assert.ok(r.ok);
+  // one device, one identity
+  r = await sim.enter('marques', sim.tok('zeca')); assert.equal(!r.ok && r.error, 'DEVICE_HAS_IDENTITY');
+  // only the operator starts the vote
+  r = await sim.act('zeca', { type: 'startVote' }); assert.equal(!r.ok && r.error, 'OPERATOR_ONLY');
+  // outsiders cannot act
+  r = await sim.act('nobody', { type: 'tick' }, 'tok_stranger_xxxxxxxxxxxxxxxx'); assert.ok(r.ok); // tick is harmless
+  r = await sim.act('nobody', { type: 'castVote', choice: 'VINTAGE' }, 'tok_stranger_xxxxxxxxxxxxxxxx'); assert.equal(!r.ok && r.error, 'NOT_A_PARTICIPANT');
+  await sim.must('gui', { type: 'startVote' });
+  r = await sim.act('nobody', { type: 'castVote', choice: 'VINTAGE' }, 'tok_stranger_xxxxxxxxxxxxxxxx'); assert.equal(!r.ok && r.error, 'NOT_A_PARTICIPANT');
+  // joining a running protocol is refused
+  r = await sim.enter('lagrifa'); assert.equal(!r.ok && r.error, 'WRONG_PHASE');
+  // release + reclaim from a new phone
+  await sim.must('gui', { type: 'hostRelease', player: 'lomba' });
+  r = await sim.enter('lomba', 'tok_new_phone_xxxxxxxxxxxxxxx'); assert.ok(r.ok, String(!r.ok && r.error));
+  r = await sim.act('lomba', { type: 'castVote', choice: 'MODERN' }); assert.equal(!r.ok && r.error, 'NOT_A_PARTICIPANT');
+  r = await sim.act('lomba', { type: 'castVote', choice: 'MODERN' }, 'tok_new_phone_xxxxxxxxxxxxxxx'); assert.ok(r.ok);
+  // invalid choice
+  r = await sim.act('gui', { type: 'castVote', choice: 'LEGACY' }); assert.equal(!r.ok && r.error, 'INVALID_CHOICE');
+  assert.deepEqual(ps.length, 4);
+});
+
+test('sealed votes: ballots never reach the public state; runoff then the Cube decides', async () => {
+  const sim = new Sim();
+  const ps = await lobby(sim, 4);
+  await sim.must('gui', { type: 'startVote' });
+  let s = await votes(sim, ps, (_p, i) => (i % 2 ? 'MODERN' : 'VINTAGE'));
+  assert.ok(!JSON.stringify(s).includes('"gui":"VINTAGE"'));
+  assert.equal(s.vote!.phase, 'reveal');
+  assert.ok(hasDue(s, sim.t + 4000));
+  sim.wait(4000);
+  s = await sim.must('gui', { type: 'tick' });
+  assert.equal(s.vote!.round, 2); assert.equal(s.vote!.phase, 'open');
+  s = await votes(sim, ps, (_p, i) => (i % 2 ? 'MODERN' : 'VINTAGE'));
+  assert.equal(s.vote!.phase, 'decide');
+  // the client sees the decision as soon as time passes, before anyone commits it
+  const view = advance(s, sim.t + 3500);
+  assert.equal(view.vote!.phase, 'done'); assert.ok(view.cube);
+  sim.wait(3500);
+  s = await sim.must('zeca', { type: 'toFormatVote' }); // commits the pending decision first
+  assert.equal(s.cube, view.cube); assert.equal(s.vote!.kind, 'format');
+  // whoami returns my own sealed ballot only
+  const w = await sim.act('zeca', { type: 'whoami' });
+  assert.ok(w.ok);
+});
+
+test('draft: no confirming before the pick starts, retract, operator force, never auto-advances', async () => {
+  const sim = new Sim();
+  const ps = await lobby(sim, 4);
+  await sim.must('gui', { type: 'startVote' });
+  await votes(sim, ps, () => 'MODERN');
+  await sim.must('gui', { type: 'toFormatVote' });
+  await sim.must('gui', { type: 'toSeating' });
+  let s = await sim.must('gui', { type: 'beginDraft' });
+  let r = await sim.act('zeca', { type: 'confirmPick' }); assert.equal(!r.ok && r.error, 'PICK_NOT_STARTED');
+  sim.t = s.draft!.startedAt;
+  await sim.must('zeca', { type: 'confirmPick' });
+  r = await sim.act('zeca', { type: 'confirmPick' }); assert.equal(!r.ok && r.error, 'ALREADY_CONFIRMED');
+  s = await sim.must('zeca', { type: 'retract' }); assert.equal(s.draft!.confirmed.zeca, false);
+  // timer runs out: alarm, but nothing moves
+  sim.wait(10 * 60_000);
+  s = await sim.must('gui', { type: 'tick' });
+  assert.equal(s.draft!.alarmed, true); assert.equal(s.draft!.pos.pick, 1); assert.equal(s.draft!.transferUntil, 0);
+  for (const p of ['gui', 'zeca', 'lomba']) await sim.must(p, { type: 'confirmPick' });
+  r = await sim.act('zeca', { type: 'hostForceConfirm', player: 'miguel' }); assert.equal(!r.ok && r.error, 'OPERATOR_ONLY');
+  s = await sim.must('gui', { type: 'hostForceConfirm', player: 'miguel' });
+  assert.ok(s.draft!.transferUntil > 0);
+  r = await sim.act('gui', { type: 'retract' }); assert.equal(!r.ok && r.error, 'TRANSFER_IN_PROGRESS');
+  sim.wait(2000);
+  s = await sim.must('lomba', { type: 'tick' });
+  assert.equal(s.draft!.pos.pick, 2);
+  assert.ok(sim.store.telemetry.some((t) => t.type === 'pick_confirmed' && t.data.forced));
+});
+
+test('results need the opponent; dispute; operator correction; knockout counter-signature', async () => {
+  const sim = new Sim();
+  const ps = await lobby(sim, 4);
+  await sim.must('gui', { type: 'startVote' });
+  await votes(sim, ps, () => 'MODERN');
+  await sim.must('gui', { type: 'toFormatVote' });
+  await sim.must('gui', { type: 'toSeating' });
+  await sim.must('gui', { type: 'beginDraft' });
+  await draft(sim, ps);
+  let s = await sim.state();
+  const m = s.league!.matches[0], other = ps.find((p) => p !== m.a && p !== m.b)!;
+  let r = await sim.act(m.a, { type: 'matchReport', id: m.id, a: 2, b: 0 }); assert.equal(!r.ok && r.error, 'MATCH_NOT_RUNNING');
+  r = await sim.act(other, { type: 'matchStart', id: m.id }); assert.equal(!r.ok && r.error, 'NOT_YOUR_MATCH');
+  await sim.must(m.a, { type: 'matchStart', id: m.id });
+  r = await sim.act(m.a, { type: 'matchReport', id: m.id, a: 3, b: 0 }); assert.equal(!r.ok && r.error, 'INVALID_SCORE');
+  await sim.must(m.a, { type: 'matchReport', id: m.id, a: 2, b: 0 });
+  r = await sim.act(m.a, { type: 'matchConfirm', id: m.id }); assert.equal(!r.ok && r.error, 'OPPONENT_MUST_CONFIRM');
+  r = await sim.act(other, { type: 'matchConfirm', id: m.id }); assert.equal(!r.ok && r.error, 'OPPONENT_MUST_CONFIRM');
+  s = await sim.must(m.b, { type: 'matchDispute', id: m.id });
+  assert.equal(s.league!.matches[0].status, 'in_progress');
+  r = await sim.act(ps[3], { type: 'nextRound' }); assert.equal(!r.ok && r.error, 'ROUND_IN_PROGRESS');
+  await sim.must(m.b, { type: 'matchReport', id: m.id, a: 0, b: 2 });
+  await sim.must(m.a, { type: 'matchConfirm', id: m.id });
+  s = await sim.must(ps[0], { type: 'hostSetMatch', id: m.id, a: 1, b: 1 });
+  assert.deepEqual(s.league!.matches[0].score, { a: 1, b: 1 });
+  await league(sim, ps);
+  s = await sim.state();
+  const f = s.ko!.final!;
+  await sim.must(f.a, { type: 'koStart', key: 'final' });
+  s = await sim.must(f.a, { type: 'koReport', key: 'final', a: 2, b: 0 });
+  assert.equal(s.ko!.final!.status, 'awaiting_confirmation'); assert.equal(s.phase, 'ko');
+  r = await sim.act(f.a, { type: 'koConfirm', key: 'final' }); assert.equal(!r.ok && r.error, 'OPPONENT_MUST_CONFIRM');
+  s = await sim.must(f.b, { type: 'koDispute', key: 'final' });
+  assert.equal(s.ko!.final!.status, 'in_progress');
+  await sim.must(f.b, { type: 'koReport', key: 'final', a: 1, b: 1 });
+  s = await sim.must(f.a, { type: 'koConfirm', key: 'final' });
+  assert.equal(s.ko!.final!.status, 'game3');
+  s = await sim.must(ps.includes(s.host) ? s.host : ps[0], { type: 'hostSetKo', key: 'final', winner: f.b });
+  assert.equal(s.phase, 'champion'); assert.equal(s.champion, f.b);
+  r = await sim.act(ps[0], { type: 'hostCancel' }); assert.equal(!r.ok && r.error, 'ALREADY_RESOLVED');
+});
+
+test('concurrent actions: optimistic retries keep every confirmation', async () => {
+  const sim = new Sim();
+  const ps = await lobby(sim, 8);
+  await sim.must('gui', { type: 'startVote' });
+  // all 8 vote at the same instant
+  const rs = await Promise.all(ps.map((p) => sim.act(p, { type: 'castVote', choice: 'VINTAGE' })));
+  assert.ok(rs.every((r) => r.ok), JSON.stringify(rs.filter((r) => !r.ok)));
+  const s = await sim.state();
+  assert.equal(s.vote!.phase, 'done'); assert.equal(s.cube, 'VINTAGE');
+  assert.equal(sim.store.telemetry.filter((t) => t.type === 'vote_cast').length, 8);
+});
+
+test('stale protocol is closed and a new one opens', async () => {
+  const sim = new Sim();
+  await lobby(sim, 4);
+  const old = sim.eventId;
+  sim.wait(13 * 3600_000);
+  const r = await sim.enter('marcelo');
+  assert.ok(r.ok); assert.notEqual(r.eventId, old); assert.equal(r.state!.host, 'marcelo');
+  assert.equal(sim.store.rows.get(old)!.state.phase, 'cancelled');
+});
+
+test('lobby: leave, kick, full, transfer', async () => {
+  const sim = new Sim();
+  const ps = await lobby(sim, 9);
+  let s = await sim.must('zeca', { type: 'leave' }); assert.ok(!s.players.includes('zeca'));
+  let r = await sim.enter('fantasma'); assert.ok(r.ok);
+  s = await sim.must('gui', { type: 'hostKick', player: 'fantasma' }); assert.ok(!s.players.includes('fantasma'));
+  s = await sim.must('gui', { type: 'hostTransfer', player: 'lomba' }); assert.equal(s.host, 'lomba');
+  r = await sim.act('gui', { type: 'startVote' }); assert.equal(!r.ok && r.error, 'OPERATOR_ONLY');
+  s = await sim.must('lomba', { type: 'leave' }); assert.equal(s.host, s.players[0]);
+  assert.equal(ps.length, 9);
+});
+
+test('a protocol holds at most 10 subjects', async () => {
+  const { apply, createEvent } = await import('../src/shared/engine');
+  let { state, secret } = createEvent('evt-x', 'EVT-X', 'gui', 'h'.repeat(20), 0);
+  state = { ...state, players: ['a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7', 'a8', 'a9', 'gui'] };
+  const r = apply(state, secret, { type: 'join', player: 'zeca', tokenHash: 'z'.repeat(20) }, { now: 1, rng: Math.random, actor: null });
+  assert.equal(!r.ok && r.error, 'PROTOCOL_FULL');
+});

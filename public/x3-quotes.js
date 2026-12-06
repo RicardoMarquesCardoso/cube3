@@ -1,0 +1,413 @@
+(() => {
+  // CUBE³ — player phrases, option A "transmission" bubbles.
+  //  pick: shown when the profile is selected in SELECT YOUR IDENTITY (filled bubble).
+  //  hit:  shown in the life counter (outlined bubble) when the player takes more than 3 damage
+  //        in one go, drops below 10 or below 5, or recovers life. Picked at random, no repeats
+  //        until the list runs out.
+  // Per player: pick (identity screen); in the life counter: dmg (one hit of dmgMin+ damage),
+  // low (drops below 10 or below 5), heal (gains life), win / lose (a life total reaches 0:
+  // that player "loses", the opponent "wins"; the counter still decides nothing).
+  // Lines marked // P are placeholders written by Claude, to be replaced.
+  const CAMEL_FACTS = [
+        "Um camelo pode beber até 100 litros de água em poucos minutos.",
+        "Um camelo armazena gordura, e não água, nas bossas.",
+        "Um camelo consegue fechar as narinas durante tempestades de areia.",
+        "Um camelo pode sobreviver semanas sem beber água.",
+        "Um camelo tem três pálpebras para proteger os olhos da areia.",
+        "Um camelo consegue variar a temperatura corporal vários graus sem problemas.",
+        "Um camelo cospe uma mistura de saliva e conteúdo do estômago quando ameaçado.",
+        "Um camelo consegue correr até cerca de 65 km/h.",
+        "Um camelo consegue comer plantas cheias de espinhos graças aos seus lábios resistentes.",
+        "Um camelo tem pés largos que funcionam como raquetes na areia.",
+        "Um camelo pode perder cerca de 30% da água corporal e sobreviver.",
+        "Um camelo consegue beber água muito salgada.",
+        "Um camelo tem pestanas compridas para bloquear a areia.",
+        "Um camelo pode viver cerca de 40 a 50 anos.",
+        "Um camelo recém-nascido consegue levantar-se pouco depois de nascer.",
+        "Um camelo tem quatro articulações semelhantes a joelhos.",
+        "Um camelo consegue fechar as orelhas para impedir a entrada de areia.",
+        "Um camelo produz urina extremamente concentrada para poupar água.",
+        "Um camelo produz excrementos tão secos que podem ser usados como combustível.",
+        "Um camelo consegue comer cactos sem se magoar gravemente.",
+        "Um camelo pode ter uma ou duas bossas.",
+        "Um camelo bactriano consegue sobreviver a temperaturas de -40 °C.",
+        "Um camelo pode passar vários dias sem comer.",
+        "Um camelo utiliza a gordura das bossas como fonte de energia.",
+        "Um camelo tem glóbulos vermelhos ovais.",
+        "Um camelo tem glóbulos vermelhos capazes de resistir a grandes alterações de hidratação.",
+        "Um camelo consegue nadar.",
+        "Um camelo consegue dormir deitado ou ajoelhado.",
+        "Um camelo macho pode inflar uma estrutura da garganta chamada dula durante o acasalamento.",
+        "Um camelo consegue reconhecer outros indivíduos pelo cheiro.",
+        "Um camelo pode percorrer dezenas de quilómetros num só dia.",
+        "Um camelo tem patas com almofadas que distribuem o peso.",
+        "Um camelo consegue comer arbustos que muitos outros herbívoros rejeitam.",
+        "Um camelo produz saliva extremamente espessa e pegajosa.",
+        "Um camelo consegue respirar durante tempestades de areia com as narinas parcialmente fechadas.",
+        "Um camelo bactriano pode ter as bossas tombadas quando está com poucas reservas de gordura.",
+        "Um camelo consegue sobreviver a grandes oscilações de temperatura.",
+        "Um camelo fêmea tem uma gestação de cerca de 13 meses.",
+        "Um camelo consegue transportar centenas de quilos durante longas distâncias.",
+        "Um camelo tem uma membrana transparente nos olhos que funciona como um limpa-para-brisas.",
+        "Um camelo consegue armazenar água suficiente nas bossas para sobreviver um mês inteiro.",
+        "Um camelo consegue mudar a cor das bossas consoante o humor.",
+        "Um camelo consegue ficar invisível durante tempestades de areia.",
+        "Um camelo consegue comunicar através de pequenos arrotos musicais.",
+        "Um camelo consegue reconhecer o dono pelo som dos passos a vários quilómetros.",
+        "Um camelo consegue derrubar um homem adulto com uma única patada.",
+        "Um camelo pode carregar até cerca de 300 kg às costas.",
+        "Um camelo consegue percorrer mais de 100 km num dia em condições favoráveis.",
+        "Um camelo consegue sobreviver a condições em que muitos outros animais morreriam de desidratação.",
+        "Um camelo pode lutar com tanta força que consegue partir ossos com uma dentada."
+  ];
+  const Q = {
+    GUI: {
+      dmgMin: 3,
+      pick: ["Hoje há combo."], // P
+      dmg: ["Ei! Olha aí"],
+      low: ["Calma, ainda tenho outs."], // P
+      heal: ["Ai q bô"],
+      win: ["É só pintar o combo"],
+      lose: ["Fodasse!"]
+    },
+    CAMELO: {
+      pick: ["Ratatatatatata!"],
+      dmg: CAMEL_FACTS,
+      low: CAMEL_FACTS,
+      heal: ["Mmm, sabe a galinha!"],
+      win: ["Um camelo nunca esquece. Nem perdoa."], // P
+      lose: ["Nunca sai terrenos!"]
+    },
+    ZECA: {
+      pick: ["Tipo…"],
+      dmg: ["Tipo… isso doeu."], // P
+      low: ["Tipo… estou bem. Mais ou menos."], // P
+      heal: ["Tipo, nem senti."], // P
+      win: ["Tipo… ganhei?"], // P
+      lose: ["Tipo… pronto."] // P
+    },
+    LOMBA: {
+      pick: ["Fazer esse, já venho!"],
+      dmg: ["Espera, pausa, já venho!"], // P
+      low: ["Vou só ali e volto já."], // P
+      heal: ["Voltei! Perdi alguma coisa?"], // P
+      win: ["Ganhei. Agora vou mesmo ali."], // P
+      lose: ["Pronto, já venho… no próximo."] // P
+    },
+    MIGUEL: {
+      pick: ["Venho em paz. Mais ou menos."], // P
+      dmg: ["Ofereço a outra face."], // P
+      low: ["Isto é uma provação."], // P
+      heal: ["Ressuscitei."], // P
+      win: ["Está consumado."], // P
+      lose: ["Perdoai-lhes, que não sabem o que jogam."] // P
+    },
+    AFONSO: {
+      pick: ["Já li as regras todas."], // P
+      dmg: ["Isso não está nas regras, pois não?"], // P
+      low: ["Estatisticamente, ainda dá."], // P
+      heal: ["Tudo calculado."], // P
+      win: ["Como previsto."], // P
+      lose: ["Vou rever as minhas escolhas."] // P
+    },
+    MARQUES: {
+      pick: ["O Marquês chegou."], // P
+      dmg: ["Ei, cuidado com o boné!"], // P
+      low: ["Relaxa, está tudo controlado."], // P
+      heal: ["Fresquinho."], // P
+      win: ["Classe é classe."], // P
+      lose: ["Não vi nada, estava de óculos."] // P
+    },
+    LAGRIFA: {
+      pick: ["A obra-prima começa agora."], // P
+      dmg: ["Borraste-me a tela!"], // P
+      low: ["Isto é arte abstrata."], // P
+      heal: ["Um retoque e fica nova."], // P
+      win: ["Assinado: Lagrifa."], // P
+      lose: ["Os génios nunca são compreendidos."] // P
+    },
+    MARCELO: {
+      pick: ["Chegou o mago."], // P
+      dmg: ["Isso não era suposto acontecer."], // P
+      low: ["Ainda tenho um truque na manga."], // P
+      heal: ["Magia."], // P
+      win: ["Abracadabra, perdeste."], // P
+      lose: ["O truque falhou."] // P
+    }
+  };
+  const PICK_MS = 5000, HIT_HOLD_MS = 6000, TYPE_CPS = 40, BIG_HIT = 4;
+  const COUNTER_KINDS = ["dmg", "low", "heal", "win", "lose"];
+  const RM = matchMedia("(prefers-reduced-motion: reduce)");
+  const nk = s => (s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toUpperCase();
+  const bags = new Map();
+  function draw(key, kind) {
+    const list = Q[key] && Q[key][kind];
+    if (!list || !list.length) return null;
+    if (list.length === 1) return list[0];
+    let bag = bags.get(list);
+    if (!bag || !bag.length) {
+      const b = list.slice();
+      for (let i = b.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [b[i], b[j]] = [b[j], b[i]]; }
+      if (bag && bag.last === b[b.length - 1]) [b[0], b[b.length - 1]] = [b[b.length - 1], b[0]];
+      b.last = bag && bag.last;
+      bags.set(list, bag = b);
+    }
+    const q = bag.pop();
+    bag.last = q;
+    return q;
+  }
+
+  const css = document.createElement("style");
+  css.textContent = `
+.x3q{position:fixed;z-index:80;pointer-events:none;opacity:0;transform:translateY(-6px) scale(.97);transform-origin:var(--tx,50%) 0;transition:opacity .18s ease,transform .18s ease;font-family:"Chakra Petch",system-ui,sans-serif}
+.x3q.show{opacity:1;transform:none}
+.x3q .tail{position:absolute;top:-11px;width:18px;height:12px;margin-left:-9px;background:var(--qa);clip-path:polygon(50% 0,100% 100%,0 100%)}
+.x3q .box{background:var(--qa);color:#05070A;padding:12px 14px 14px;box-shadow:0 0 28px color-mix(in srgb,var(--qa) 55%,transparent);clip-path:polygon(12px 0,100% 0,100% calc(100% - 12px),calc(100% - 12px) 100%,0 100%,0 12px)}
+.x3q .hd{display:flex;justify-content:space-between;gap:10px;font-family:"JetBrains Mono",monospace;font-size:10px;font-weight:700;letter-spacing:.16em;margin-bottom:6px}
+.x3q p{margin:0;font-size:20px;line-height:1.25;font-weight:700}
+/* life counter: name under the photo, room for the phrase on the right */
+.lc-half{position:relative}
+.lc-who{flex-direction:column;align-items:flex-start;gap:5px;font-size:16px}
+.lc-who>div:last-child{width:clamp(84px,14vh,124px);text-align:center;line-height:1.1;white-space:nowrap}
+.lc-who>div:last-child b{display:block;overflow:hidden;text-overflow:ellipsis}
+.lc-who small{margin-top:2px}
+.x3t{position:absolute;z-index:3;pointer-events:none;opacity:0;transform:translateX(-6px);transition:opacity .2s ease,transform .2s ease;font-family:"Chakra Petch",system-ui,sans-serif}
+.x3t.show{opacity:1;transform:none}
+.x3t .tail{position:absolute;left:-9px;top:22px;width:10px;height:14px;background:var(--a);clip-path:polygon(100% 0,0 50%,100% 100%)}
+.x3t .box{border:1px solid var(--a);background:color-mix(in srgb,var(--a) 9%,#05070Af2);padding:9px 11px 11px;clip-path:polygon(10px 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%,0 10px)}
+.x3t .hd{font-family:"JetBrains Mono",monospace;font-size:10px;letter-spacing:.14em;color:var(--dim);margin-bottom:5px}
+.x3t p{margin:0;font-size:15px;line-height:1.3;font-weight:600;color:var(--ink)}
+.x3t .car{display:inline-block;width:7px;height:14px;background:var(--a);vertical-align:-2px;margin-left:3px;animation:x3car 1s steps(1) infinite}
+@keyframes x3car{50%{opacity:0}}
+.x3r{position:fixed;z-index:80}
+.x3r .tail{left:var(--tl,50%);top:-11px;width:18px;height:12px;margin-left:-9px;clip-path:polygon(50% 0,100% 100%,0 100%)}
+.x3r p{font-size:14px}
+
+@media (max-height:700px){.x3t p{font-size:13.5px}}
+@media (prefers-reduced-motion:reduce){.x3q,.x3t{transition:none}.x3t .car{animation:none}}`;
+  document.head.appendChild(css);
+
+  /* ---------- pick bubble ---------- */
+  const el = document.createElement("div");
+  el.className = "x3q";
+  el.setAttribute("aria-live", "polite");
+  el.innerHTML = '<div class="tail"></div><div class="box"><div class="hd"><span>■ IDENTITY SELECTED</span><span class="nm"></span></div><p></p></div>';
+  document.body.appendChild(el);
+  const nm = el.querySelector(".nm"), tx = el.querySelector("p"), tail = el.querySelector(".tail");
+  let cur = null, card = null, hideT = 0;
+
+  function place() {
+    if (!card || !card.isConnected) return;
+    const g = card.parentElement.getBoundingClientRect(), c = card.getBoundingClientRect();
+    const app = document.querySelector(".app");
+    el.style.setProperty("--qa", (app && getComputedStyle(app).getPropertyValue("--a").trim()) || "#36E3FF");
+    const left = g.left + 6, width = g.width - 12;
+    el.style.left = left + "px";
+    el.style.width = width + "px";
+    let top = c.bottom + 12;
+    const h = el.offsetHeight || 80, flip = top + h > window.innerHeight - 8;
+    if (flip) top = c.top - 12 - h;
+    el.style.top = top + "px";
+    const cx = c.left + c.width / 2 - left;
+    tail.style.left = cx + "px";
+    tail.style.top = flip ? "auto" : "-11px";
+    tail.style.bottom = flip ? "-11px" : "auto";
+    tail.style.transform = flip ? "rotate(180deg)" : "none";
+    el.style.setProperty("--tx", cx + "px");
+  }
+  const hidePick = () => el.classList.remove("show");
+
+  function checkPick() {
+    const on = document.querySelector(".pcard.on");
+    const label = on ? (on.querySelector("span") || on).textContent : "";
+    const key = on ? nk(label) : null;
+    if (!on || !(Q[key] && Q[key].pick)) { cur = null; card = null; clearTimeout(hideT); hidePick(); return; }
+    card = on;
+    if (key !== cur) {
+      cur = key;
+      nm.textContent = label.trim();
+      tx.textContent = draw(key, "pick");
+      hidePick();
+      place();
+      requestAnimationFrame(() => { place(); el.classList.add("show"); });
+      clearTimeout(hideT);
+      hideT = setTimeout(hidePick, PICK_MS);
+    } else place();
+  }
+
+  /* ---------- life counter bubbles ---------- */
+  const halves = new WeakMap(), plain = new WeakMap();
+  const num = s => { const m = /-?\d+/.exec((s || "").replace("−", "-")); return m ? parseInt(m[0], 10) : null; };
+
+  function lifeOf(half) {
+    const t = half.querySelector(".lc-total");
+    if (!t) return null;
+    let s = "";
+    t.childNodes.forEach(n => { if (n.nodeType === 3) s += n.nodeValue; });
+    return num(s);
+  }
+
+  function setupHalf(half, key) {
+    const b = document.createElement("div");
+    b.className = "x3t";
+    b.setAttribute("aria-live", "polite");
+    b.innerHTML = '<div class="tail"></div><div class="box"><div class="hd"></div><p><span class="tx"></span><span class="car"></span></p></div>';
+    half.appendChild(b);
+    return { key, b, prev: null, dmgFired: false, healFired: false, timers: [] };
+  }
+
+  function placeHalf(half, st) {
+    const who = half.querySelector(".lc-who"), av = half.querySelector(".lc-av");
+    if (!who || !av) return;
+    const left = who.offsetLeft + av.offsetLeft + av.offsetWidth + 14;
+    st.b.style.left = left + "px";
+    st.b.style.right = (parseFloat(getComputedStyle(half).paddingRight) || 14) + "px";
+    st.b.style.top = (who.offsetTop + av.offsetTop) + "px";
+  }
+
+  function say(half, st, kind) {
+    const q = draw(st.key, kind);
+    if (!q) return;
+    st.timers.forEach(clearTimeout); st.timers = [];
+    placeHalf(half, st);
+    const t = st.b.querySelector(".tx");
+    st.b.querySelector(".hd").textContent = "▸ TX // " + ((half.querySelector(".lc-who b") || {}).textContent || st.key).trim();
+    st.b.classList.add("show");
+    if (RM.matches) { t.textContent = q; }
+    else {
+      t.textContent = "";
+      for (let i = 1; i <= q.length; i++) st.timers.push(setTimeout(() => { t.textContent = q.slice(0, i); }, i * 1000 / TYPE_CPS));
+    }
+    const total = (RM.matches ? 0 : q.length * 1000 / TYPE_CPS) + HIT_HOLD_MS;
+    st.timers.push(setTimeout(() => st.b.classList.remove("show"), total));
+  }
+
+  function checkCounter() {
+    const list = [];
+    document.querySelectorAll(".lc-half").forEach(half => {
+      const key = nk((half.querySelector(".lc-who b") || {}).textContent);
+      const p = Q[key];
+      if (!p || !COUNTER_KINDS.some(k => p[k])) return;
+      let st = halves.get(half);
+      if (!st || st.key !== key) { if (st) st.b.remove(); st = setupHalf(half, key); halves.set(half, st); }
+      if (!st.b.isConnected) half.appendChild(st.b);
+      placeHalf(half, st);
+      list.push({ half, st, p });
+    });
+    const out = [];
+    document.querySelectorAll(".lc-half").forEach(half => {
+      const it = list.find(x => x.half === half);
+      const life = lifeOf(half);
+      if (!it || life === null) {
+        const pv = plain.get(half);
+        if (life !== null) plain.set(half, life);
+        out.push({ half, life, died: life !== null && pv !== undefined && pv > 0 && life <= 0 });
+        return;
+      }
+      const { st, p } = it;
+      const dEl = half.querySelector(".lc-delta");
+      const delta = dEl ? num(dEl.textContent) : null;
+      const min = p.dmgMin || BIG_HIT;
+      if (delta === null || delta > -min) st.dmgFired = false;
+      if (delta === null || delta <= 0) st.healFired = false;
+      const prev = st.prev;
+      st.prev = life;
+      let kind = null, died = false;
+      if (prev !== null && life !== prev) {
+        if (life < prev) {
+          if (prev > 0 && life <= 0) { kind = "lose"; died = true; }
+          else if ((prev >= 10 && life < 10) || (prev >= 5 && life < 5)) kind = "low";
+          if (delta !== null && delta <= -min && !st.dmgFired) { st.dmgFired = true; kind = kind || "dmg"; }
+        } else if (delta !== null && delta > 0 && !st.healFired) { st.healFired = true; kind = "heal"; }
+      }
+      if (kind && !p[kind] && kind === "low" && p.dmg && delta !== null && delta <= -min) kind = "dmg";
+      if (kind && p[kind]) say(half, st, kind);
+      out.push({ half, life, died });
+    });
+    // the opponent of a player who just reached 0 says the "win" line
+    if (out.length === 2) out.forEach((o, i) => {
+      if (!o.died) return;
+      const other = list.find(x => x.half === out[1 - i].half);
+      if (other && other.p.win && out[1 - i].life > 0) say(other.half, other.st, "win");
+    });
+  }
+
+
+  /* ---------- match results (league "your match" card and knockout cards) ---------- */
+  const seen = new Set(), live = [];
+  function typeInto(b, name, q) {
+    b.querySelector(".hd").textContent = "\u25B8 TX // " + name;
+    const t = b.querySelector(".tx"), timers = [];
+    if (RM.matches) t.textContent = q;
+    else { t.textContent = ""; for (let i = 1; i <= q.length; i++) timers.push(setTimeout(() => { t.textContent = q.slice(0, i); }, i * 1000 / TYPE_CPS)); }
+    return (RM.matches ? 0 : q.length * 1000 / TYPE_CPS) + HIT_HOLD_MS;
+  }
+  function resultBubble(card, anchor, side, name, kind) {
+    const q = draw(nk(name), kind);
+    if (!q) return;
+    const b = document.createElement("div");
+    b.className = "x3t x3r";
+    b.setAttribute("aria-live", "polite");
+    b.innerHTML = '<div class="tail"></div><div class="box"><div class="hd"></div><p><span class="tx"></span><span class="car"></span></p></div>';
+    const app = document.querySelector(".app") || document.body;
+    ["--a", "--dim", "--ink"].forEach(v => b.style.setProperty(v, getComputedStyle(app).getPropertyValue(v)));
+    document.body.appendChild(b);
+    const it = { b, card, anchor, side };
+    live.push(it);
+    placeResult(it);
+    requestAnimationFrame(() => { placeResult(it); b.classList.add("show"); });
+    const total = typeInto(b, name.trim(), q);
+    setTimeout(() => { b.classList.remove("show"); setTimeout(() => { b.remove(); live.splice(live.indexOf(it), 1); }, 300); }, total);
+  }
+  function placeResult(it) {
+    if (!it.anchor.isConnected) { it.b.style.display = "none"; return; }
+    it.b.style.display = "";
+    const c = it.card.getBoundingClientRect(), a = it.anchor.getBoundingClientRect();
+    const w = Math.max(140, c.width / 2 - 18);
+    const left = it.side === "L" ? c.left + 12 : c.right - 12 - w;
+    it.b.style.width = w + "px";
+    it.b.style.left = left + "px";
+    const peers = live.filter(x => x.card === it.card).map(x => x.anchor.getBoundingClientRect().bottom);
+    it.b.style.top = (Math.max(a.bottom, ...peers) + 12) + "px";
+    it.b.style.setProperty("--tl", Math.min(w - 16, Math.max(16, a.left + a.width / 2 - left)) + "px");
+  }
+  const placeResults = () => live.forEach(placeResult);
+
+  const nameOf = el => { let s = ""; el.childNodes.forEach(n => { if (n.nodeType === 3) s += n.nodeValue; }); return s.trim(); };
+  function checkResults() {
+    // league: the device player's match card
+    document.querySelectorAll(".panel.hot").forEach(card => {
+      const vs = card.querySelector(".vs"), sc = vs && vs.querySelector(".score");
+      if (!sc) return;
+      const m = /(\d+)\D+(\d+)/.exec(sc.textContent || "");
+      if (!m || m[1] === m[2]) return;
+      const who = vs.querySelectorAll(".who");
+      if (who.length < 2) return;
+      const head = card.querySelector(".mono.row span"), round = [...document.querySelectorAll("b")].find(x => /^ROUND /.test(x.textContent || ""));
+      const key = "L|" + (round ? round.textContent : "") + "|" + (head ? head.textContent : "") + "|" + nameOf(who[0]) + "|" + nameOf(who[1]);
+      if (seen.has(key)) return;
+      seen.add(key);
+      const leftWon = +m[1] > +m[2];
+      resultBubble(card, who[0], "L", nameOf(who[0]), leftWon ? "win" : "lose");
+      resultBubble(card, who[1], "R", nameOf(who[1]), leftWon ? "lose" : "win");
+    });
+    // knockout cards
+    document.querySelectorAll(".panel.ko").forEach(card => {
+      const sides = card.querySelectorAll(".side.win, .side.lose");
+      if (sides.length < 2) return;
+      const label = card.querySelector(".mono.row span");
+      const key = "K|" + (label ? label.textContent : "") + "|" + nameOf(sides[0]) + "|" + nameOf(sides[1]);
+      if (seen.has(key)) return;
+      seen.add(key);
+      [0, 1].forEach(i => resultBubble(card, sides[i], i ? "R" : "L", nameOf(sides[i]), sides[i].classList.contains("win") ? "win" : "lose"));
+    });
+  }
+
+  let q = 0;
+  function run() { q = 0; checkPick(); checkCounter(); checkResults(); placeResults(); }
+  new MutationObserver(() => { if (!q) { q = 1; requestAnimationFrame(run); } })
+    .observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["class"] });
+  window.addEventListener("resize", () => { place(); checkCounter(); });
+  document.addEventListener("scroll", () => { place(); placeResults(); }, true);
+  run();
+})();

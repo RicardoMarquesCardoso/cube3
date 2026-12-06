@@ -1,0 +1,51 @@
+# CUBE³
+
+Host and organiser for in-person Magic: The Gathering Cube events (4–10 friends).
+Magic is played with real cards; the app coordinates the draft, the timers, the pairings,
+the results and the standings — and never knows which cards were picked.
+
+**Live:** https://ricardomarquescardoso.github.io/cube3/
+
+## How it works
+
+```
+phones ──intentions──▶ Edge Function cube3-act ──validates with src/shared/engine──▶ Postgres (cube3_events)
+   ▲                                                                                        │
+   └──────────────────────────── Realtime (or polling) ◀────────────────────────────────────┘
+```
+
+- **One open protocol at a time.** The first friend to lock in becomes the operator (host).
+- **Identity per device.** Each phone keeps a random device token; the server stores only its hash.
+  The same profile on another phone is refused until the operator releases it.
+- **Server-authoritative.** Every action is re-validated on the server with the same pure engine the
+  phones use to display state. Writes use optimistic concurrency (version check) and retry.
+- **Time.** Deadlines are absolute server times; each phone measures its clock offset on every call.
+  Timed transitions (booster rotation, runoff, “the Cube decides”) are committed lazily by any phone.
+- **Sealed votes.** Ballots live in `cube3_secrets`, never readable by clients.
+- **Telemetry** is append-only (`cube3_telemetry`, update/delete blocked by trigger).
+- **Life counter** is local to the table’s phone and never synchronised.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `src/domain/` | Pure rules: draft, league, knockout, votes, event sizes, life counter, roster |
+| `src/shared/engine.ts` | Event state, reducer (`apply`) and time transitions (`advance`) — runs on server and client |
+| `server/handler.ts` | Request handling, identity, concurrency (platform-neutral) + in-memory store |
+| `server/edge.ts` | Supabase Edge Function entry (Deno) |
+| `src/client/net.ts` | Calls, Realtime/polling, clock offset, device token, session |
+| `src/ui/` | React screens (operator console in `Operator.tsx`) |
+| `public/x3-*.js` | Extra portraits and player phrases (DOM overlays) |
+| `supabase/` | SQL migration and the generated function bundle |
+| `docs/` | Built site served by GitHub Pages |
+
+## Commands
+
+```
+npm test          # engine/server tests (full events with 4, 5, 8, 10 players, cheating, concurrency)
+npm run build     # docs/ + supabase/functions/cube3-act/index.ts
+npm run dev       # local server emulating Supabase: http://localhost:8787/?api=http://localhost:8787&dev=a
+python3 tests/e2e.py   # 4 browsers play a full event through the UI (needs `npm run dev` running)
+```
+
+`?dev=NAME` gives a browser tab its own device identity, to play several subjects on one computer.

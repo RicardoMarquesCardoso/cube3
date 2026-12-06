@@ -1,0 +1,76 @@
+// Operator (host) powers: the safety net for the physical world.
+import { useRef, useState } from 'react';
+import type { Action, EventState } from '../shared/engine';
+import { nameOf } from '../domain/profiles';
+
+function HoldButton({ label, onDone, disabled }: { label: string; onDone: () => void; disabled?: boolean }) {
+  const [p, setP] = useState(0); const t = useRef<number | null>(null);
+  const stop = () => { if (t.current) clearInterval(t.current); t.current = null; setP(0); };
+  const start = () => {
+    stop(); const t0 = Date.now();
+    t.current = window.setInterval(() => { const v = Math.min(100, ((Date.now() - t0) / 1200) * 100); setP(v); if (v >= 100) { stop(); onDone(); } }, 30);
+  };
+  return (
+    <button className="lc-bar-btn lc-reset mono" style={{ minHeight: 48 }} disabled={disabled} onPointerDown={start} onPointerUp={stop} onPointerLeave={stop} onPointerCancel={stop}
+      onContextMenu={(e) => e.preventDefault()} onClick={(e) => { if (e.detail === 0) onDone(); }}>
+      <span className="lc-reset-fill" style={{ width: `${p}%` }} /><span>{label}</span>
+    </button>
+  );
+}
+const Row = ({ children }: { children: React.ReactNode }) => <div className="row" style={{ gap: 6, flexWrap: 'wrap', justifyContent: 'flex-start' }}>{children}</div>;
+const Sm = (p: { onClick: () => void; children: React.ReactNode; disabled?: boolean }) => <button className="btn ghost sm" disabled={p.disabled} onClick={p.onClick}>{p.children}</button>;
+
+export function OperatorPanel({ s, me, act, busy, onClose }: { s: EventState; me: string; act: (a: Action) => void; busy: boolean; onClose: () => void }) {
+  const others = s.players.filter((p) => p !== me);
+  const [pick, setPick] = useState<string | null>(null);
+  const L = s.league, cur = L ? L.matches.filter((m) => m.round <= L.round + 1).slice().reverse() : [];
+  return (
+    <div className="overlay" style={{ cursor: 'default', placeContent: 'stretch', justifyItems: 'stretch', overflowY: 'auto', textAlign: 'left', gap: 14, padding: 18 }} role="dialog" aria-label="Operator controls">
+      <div className="row"><b className="acc" style={{ letterSpacing: '.14em' }}>OPERATOR CONSOLE // {s.code}</b><button className="btn ghost sm" onClick={onClose}>Close</button></div>
+      <p className="mono note">Corrections are logged in the telemetry. Use them when the physical world and the system disagree.</p>
+
+      {s.phase === 'draft' && s.draft && !s.draft.transferUntil && (
+        <div className="panel col" style={{ gap: 8 }}>
+          <span className="mono label">FORCE A PICK CONFIRMATION</span>
+          <Row>{s.players.filter((p) => !s.draft!.confirmed[p]).map((p) => <Sm key={p} disabled={busy} onClick={() => act({ type: 'hostForceConfirm', player: p })}>{nameOf(p)}</Sm>)}</Row>
+        </div>
+      )}
+      {s.phase === 'league' && L && (
+        <div className="panel col" style={{ gap: 8 }}>
+          <span className="mono label">SET A LEAGUE RESULT</span>
+          <Row>{cur.map((m) => <Sm key={m.id} onClick={() => setPick(pick === m.id ? null : m.id)}>{`R${m.round}T${m.table} ${nameOf(m.a)}–${nameOf(m.b)}${m.score ? ` ${m.score.a}–${m.score.b}` : ''}`}</Sm>)}</Row>
+          {pick && (() => {
+            const m = L.matches.find((x) => x.id === pick)!;
+            return <Row>{([[2, 0], [1, 1], [0, 2]] as const).map(([a, b]) => <button key={`${a}${b}`} className="btn sm" disabled={busy} onClick={() => { act({ type: 'hostSetMatch', id: m.id, a, b }); setPick(null); }}>{`${nameOf(m.a)} ${a}–${b} ${nameOf(m.b)}`}</button>)}</Row>;
+          })()}
+        </div>
+      )}
+      {s.phase === 'ko' && s.ko && (
+        <div className="panel col" style={{ gap: 8 }}>
+          <span className="mono label">IMPOSE AN ELIMINATION WINNER</span>
+          {(['sf1', 'sf2', 'final'] as const).map((k) => {
+            const m = s.ko![k]; if (!m || m.status === 'completed') return null;
+            return <Row key={k}><span className="mono" style={{ fontSize: 10, width: 44 }}>{k.toUpperCase()}</span>
+              <Sm disabled={busy} onClick={() => act({ type: 'hostSetKo', key: k, winner: m.a })}>{nameOf(m.a)} wins</Sm>
+              <Sm disabled={busy} onClick={() => act({ type: 'hostSetKo', key: k, winner: m.b })}>{nameOf(m.b)} wins</Sm></Row>;
+          })}
+        </div>
+      )}
+      {s.phase === 'lobby' && others.length > 0 && (
+        <div className="panel col" style={{ gap: 8 }}>
+          <span className="mono label">REMOVE FROM LOBBY</span>
+          <Row>{others.map((p) => <Sm key={p} disabled={busy} onClick={() => act({ type: 'hostKick', player: p })}>{nameOf(p)}</Sm>)}</Row>
+        </div>
+      )}
+      {others.length > 0 && (
+        <div className="panel col" style={{ gap: 8 }}>
+          <span className="mono label">RELEASE AN IDENTITY (NEW PHONE / DEAD BATTERY)</span>
+          <Row>{others.map((p) => <Sm key={p} disabled={busy} onClick={() => act({ type: 'hostRelease', player: p })}>{nameOf(p)}</Sm>)}</Row>
+          <span className="mono label">TRANSFER OPERATOR ROLE</span>
+          <Row>{others.map((p) => <Sm key={p} disabled={busy} onClick={() => { act({ type: 'hostTransfer', player: p }); onClose(); }}>{nameOf(p)}</Sm>)}</Row>
+        </div>
+      )}
+      {s.phase !== 'champion' && <HoldButton label="HOLD · TERMINATE PROTOCOL" disabled={busy} onDone={() => { act({ type: 'hostCancel' }); onClose(); }} />}
+    </div>
+  );
+}
