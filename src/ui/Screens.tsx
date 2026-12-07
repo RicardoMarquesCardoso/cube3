@@ -329,6 +329,46 @@ export function Draft({ s, me, now, act, busy }: Ctx) {
   );
 }
 
+// ───────── deckbuilding ─────────
+const upClock = (ms: number) => { const t = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), x = t % 60; return h ? `${h}:${N2(m)}:${N2(x)}` : `${N2(m)}:${N2(x)}`; };
+export function Deckbuilding({ s, me, now, act, busy }: Ctx) {
+  const dk = s.deck!, n = s.players.length;
+  const mine = me ? dk.ready[me] : undefined, inIt = !!me && s.players.includes(me);
+  const nReady = s.players.filter((p) => dk.ready[p] !== undefined).length;
+  const next = s.format === 'single_elim' ? 'THE ELIMINATION DRAW' : 'ROUND 1 PAIRINGS';
+  return (
+    <div className="col">
+      <div className="mono kicker">{'// DECKBUILDING · NO TIME LIMIT'}</div>
+      <h1>BUILD YOUR DECK.</h1>
+      <div className="panel col center" style={{ gap: 6, padding: 18 }}>
+        <span className="mono label">TIME SPENT BUILDING</span>
+        <div className="timer acc" aria-live="off">{upClock(now - dk.startedAt)}</div>
+        <span className="mono note">{`THE CLOCK ONLY COUNTS UP. ${next} APPEAR WHEN EVERYONE IS READY.`}</span>
+      </div>
+      {inIt && (mine === undefined
+        ? <button className="btn solid" style={{ height: 64, fontSize: 18 }} disabled={busy} onClick={() => act({ type: 'deckReady', ready: true })}>Ready</button>
+        : <div className="col" style={{ gap: 6 }}>
+            <div className="verdict"><span className="mono label" style={{ fontSize: 10 }}>YOUR DECK IS LOCKED</span><b className="acc" style={{ fontSize: 20 }}>{`READY AT ${upClock(mine - dk.startedAt)}`}</b></div>
+            <button className="linkbtn mono" disabled={busy} onClick={() => act({ type: 'deckReady', ready: false })}>NOT READY AFTER ALL · BACK TO BUILDING</button>
+          </div>)}
+      <div className="panel col" style={{ gap: 8 }}>
+        <div className="mono row label"><span>READY</span><b className="acc">{nReady}/{n}</b></div>
+        <div className="col" style={{ gap: 4 }}>
+          {[...s.players].sort((a, b) => (dk.ready[a] ?? Infinity) - (dk.ready[b] ?? Infinity)).map((p) => (
+            <div key={p} className={`mrow mono ${p === me ? 'oprow' : ''}`} style={{ gridTemplateColumns: '1fr auto' }}>
+              <span className={dk.ready[p] !== undefined ? 'acc' : ''}>{nameOf(p)}</span>
+              <span className="st" style={{ color: dk.ready[p] !== undefined ? 'var(--a)' : 'var(--dim)' }}>{dk.ready[p] !== undefined ? `READY ${upClock(dk.ready[p] - dk.startedAt)}` : 'BUILDING…'}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+      {me === s.host && nReady < n && (
+        <button className="linkbtn mono" disabled={busy} onClick={() => act({ type: 'hostStartPlay' })}>{`OPERATOR · START PLAY NOW (${n - nReady} NOT READY)`}</button>
+      )}
+    </div>
+  );
+}
+
 // ───────── league ─────────
 const STATUS: Record<string, string> = { ready: 'AWAITING START', in_progress: 'MATCH CLOCK RUNNING', awaiting_confirmation: 'AWAITING CONFIRMATION', completed: 'OUTCOME LOGGED' };
 const clock = (ms: number) => { const m = Math.max(0, Math.floor(ms / 60000)); return `${Math.floor(m / 60)}:${N2(m % 60)}`; };

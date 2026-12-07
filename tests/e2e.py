@@ -129,6 +129,14 @@ with sync_playwright() as pw:
             time.sleep(0.25); api(host, {'type': 'tick'}); continue
         for p in pages:
             if not d['confirmed'].get(p.who): api(p, {'type': 'confirmPick'})
+    # deckbuilding: no time limit, the clock counts up, everyone taps READY
+    for p in pages: wait_text(p, 'BUILD YOUR DECK', 25000); skip_overlay(p)
+    t1 = pages[0].locator('.timer').inner_text(); pages[0].wait_for_timeout(2200); t2 = pages[0].locator('.timer').inner_text()
+    assert t2 > t1, f'deckbuilding clock should count up: {t1} -> {t2}'
+    shot(pages[0], '09b-deckbuilding')
+    pages[1].get_by_role('button', name='Ready', exact=True).click(); wait_text(pages[0], 'READY 00:')
+    shot(pages[0], '09c-deckbuilding-one-ready')
+    for p in pages[0:1] + pages[2:]: p.get_by_role('button', name='Ready', exact=True).click()
     for p in pages: wait_text(p, 'ROUND 1/3', 25000); skip_overlay(p)
     shot(pages[0], '10-league')
 
@@ -262,6 +270,9 @@ with sync_playwright() as pw:
     pages[0].get_by_role('button', name='Begin draft sequence').click()
     for p in pages: wait_text(p, 'HOLD TO TRANSMIT', 20000)
     api(host2, {'type': 'hostSkipDraft', 'scope': 'draft'})
+    for p in pages: wait_text(p, 'BUILD YOUR DECK', 20000); skip_overlay(p)
+    pages[1].get_by_role('button', name='Ready', exact=True).click()
+    host2.get_by_role('button', name=re.compile('START PLAY NOW')).click()   # operator starts without waiting for all
     for p in pages: wait_text(p, 'SINGLE ELIMINATION', 20000); skip_overlay(p)
     shot(host2, '18-elim-bracket')
     by2 = {p.who: p for p in pages}

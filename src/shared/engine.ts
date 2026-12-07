@@ -18,7 +18,9 @@ export const REVEAL_MS = 3200;
 export const DECIDE_MS = 3400;
 export const STALE_MS = 12 * 3600 * 1000;
 
-export type Phase = 'lobby' | 'vote' | 'seating' | 'draft' | 'league' | 'ko' | 'champion' | 'cancelled';
+export type Phase = 'lobby' | 'vote' | 'seating' | 'draft' | 'deckbuilding' | 'league' | 'ko' | 'champion' | 'cancelled';
+/** Deckbuilding has no time limit: the clock only counts up. It ends when everyone is ready (or the operator starts play). */
+export interface DeckState { startedAt: number; ready: Record<string, number> }
 export interface Fx { id: number; f: number; d: number; type: string }
 export interface Announce { seq: number; text: string; until: number }
 export interface VoteState {
@@ -67,7 +69,7 @@ export function seededRng(seed: string): () => number {
 export interface EventState {
   v: 1; id: string; code: string; createdAt: number; phase: Phase; host: string; players: string[];
   cube: string | null; format: string | null; vote: VoteState | null; seats: string[];
-  draft: DraftState | null; league: LeagueState | null; ko: KoState | null; champion: string | null;
+  draft: DraftState | null; deck?: DeckState | null; league: LeagueState | null; ko: KoState | null; champion: string | null;
   log: string[]; fx: Fx[]; fxSeq: number; announce: Announce | null;
 }
 /** Never sent to clients: device-token hashes and sealed ballots. */
@@ -85,12 +87,13 @@ export type Action =
   | { type: 'hostKick'; player: string } | { type: 'hostRelease'; player: string } | { type: 'hostTransfer'; player: string }
   | { type: 'hostForceConfirm'; player: string } | { type: 'hostSetMatch'; id: string; a: number; b: number }
   | { type: 'hostSetKo'; key: KoKey; a?: number; b?: number; winner?: string } | { type: 'hostCancel' }
-  | { type: 'hostSkipDraft'; scope: 'pick' | 'pack' | 'draft' } | { type: 'hostAddBot' };
+  | { type: 'hostSkipDraft'; scope: 'pick' | 'pack' | 'draft' } | { type: 'hostAddBot' }
+  | { type: 'deckReady'; ready: boolean } | { type: 'hostStartPlay' };
 
 export const ACTION_TYPES = [
   'join', 'leave', 'tick', 'whoami', 'startVote', 'castVote', 'toFormatVote', 'toSeating', 'beginDraft', 'confirmPick', 'retract',
   'matchStart', 'matchReport', 'matchConfirm', 'matchDispute', 'nextRound', 'gameEnd', 'gameUndo',
-  'hostKick', 'hostRelease', 'hostTransfer', 'hostForceConfirm', 'hostSetMatch', 'hostSetKo', 'hostCancel', 'hostSkipDraft', 'hostAddBot',
+  'hostKick', 'hostRelease', 'hostTransfer', 'hostForceConfirm', 'hostSetMatch', 'hostSetKo', 'hostCancel', 'hostSkipDraft', 'hostAddBot', 'deckReady', 'hostStartPlay',
 ] as const;
 
 export interface Ctx { now: number; rng: () => number; actor: string | null; life?: GameLife | null }
@@ -143,7 +146,22 @@ function openVote(kind: 'cube' | 'format', round: number, options: string[]): Vo
 }
 function setChoice(s: EventState, v: VoteState, id: string) { if (v.kind === 'cube') s.cube = id; else s.format = id; }
 
-/** After the draft: the league (round robin or swiss) or the single elimination draw. */
+/** After the draft: build decks, no time limit. Bots are ready at once. */
+function startDeckbuilding(s: EventState, now: number, tel: Tel[]) {
+  s.phase = 'deckbuilding';
+  s.deck = { startedAt: now, ready: Object.fromEntries(s.players.filter(isBot).map((p) => [p, now])) };
+  announce(s, 'DRAFT COMPLETE. BUILD YOUR DECK.', now);
+  log(s, 'DECKBUILDING // NO TIME LIMIT. TAP READY WHEN YOUR DECK IS SLEEVED.');
+  tel.push({ type: 'deckbuilding_started', data: { players: s.players.length } });
+}
+function endDeckbuilding(s: EventState, now: number, tel: Tel[], forced: boolean) {
+  const dk = s.deck!;
+  tel.push({ type: 'deckbuilding_completed', data: { ms: now - dk.startedAt, forced, ready: Object.keys(dk.ready).length } });
+  log(s, forced ? `OPERATOR OVERRIDE \u2014 PLAY STARTS // DECKBUILDING ${mmss(now - dk.startedAt)}` : `ALL DECKS LOCKED // DECKBUILDING ${mmss(now - dk.startedAt)}`);
+  startLeague(s, now, tel);
+}
+const mmss = (ms: number) => { const t = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
+/** After deckbuilding: the league (round robin or swiss) or the single elimination draw. */
 function startLeague(s: EventState, now: number, tel: Tel[]) {
   if (s.format === 'single_elim') { startElim(s, now, tel); return; }
   if (s.format === 'swiss' || s.format === 'swiss_top4') {
@@ -207,7 +225,7 @@ export function advanceMut(s: EventState, now: number, tel: Tel[] = []): void {
           if (!next) {
             tel.push({ type: 'draft_completed', data: { picks: totalPicks() } });
             s.draft = { ...d, transferUntil: 0 };
-            startLeague(s, d.transferUntil, tel);
+            startDeckbuilding(s, d.transferUntil, tel);
           } else if (next.pick === 1) {
             s.draft = newPick(next, d.transferUntil + OVERLAY_MS);
             announce(s, `PACK ${next.pack} // PASS ${dirLabel(next.pack)}`, d.transferUntil);
@@ -792,7 +810,7 @@ export function apply(state: EventState, secret: Secret, action: Action, ctx: Ct
           log(s, 'OPERATOR OVERRIDE \u2014 DRAFT SEQUENCE SKIPPED');
           tel.push({ type: 'draft_completed', data: { picks: totalPicks(), skipped: true } });
           s.draft = { ...d, confirmed: all, transferUntil: 0 };
-          startLeague(s, ctx.now, tel);
+          startDeckbuilding(s, ctx.now, tel);
         } else {
           if (d.transferUntil) refuse('TRANSFER_IN_PROGRESS');
           const pos = sc === 'pack' ? { pack: d.pos.pack, pick: D.cardsPerPack } : d.pos;
@@ -800,6 +818,24 @@ export function apply(state: EventState, secret: Secret, action: Action, ctx: Ct
           log(s, sc === 'pack' ? `OPERATOR OVERRIDE \u2014 PACK ${d.pos.pack} SKIPPED` : 'OPERATOR OVERRIDE \u2014 PICK SKIPPED');
         }
         beep(s, 300, 0.2, 'sawtooth');
+        break;
+      }
+      case 'deckReady': {
+        const p = need(); phase('deckbuilding');
+        const dk = s.deck!, was = dk.ready[p] !== undefined;
+        if (action.ready === was) break;
+        const ready = { ...dk.ready };
+        if (action.ready) ready[p] = ctx.now; else delete ready[p];
+        s.deck = { ...dk, ready };
+        tel.push({ type: action.ready ? 'deck_ready' : 'deck_unready', data: { player: p, ms: ctx.now - dk.startedAt } });
+        log(s, action.ready ? `${nameOf(p)} \u2014 DECK LOCKED (${mmss(ctx.now - dk.startedAt)})` : `${nameOf(p)} \u2014 BACK TO BUILDING`);
+        beep(s, action.ready ? 660 : 300, 0.1, 'sine');
+        if (s.players.every((x) => ready[x] !== undefined)) endDeckbuilding(s, ctx.now, tel, false);
+        break;
+      }
+      case 'hostStartPlay': {
+        host(); phase('deckbuilding');
+        endDeckbuilding(s, ctx.now, tel, true);
         break;
       }
       case 'hostAddBot': {

@@ -41,7 +41,16 @@ async function draft(sim: Sim, ps: string[]) {
     picks++;
     sim.wait(1);
   }
+  await buildDecks(sim);
   return picks;
+}
+/** deckbuilding: every human taps READY (bots are ready already) */
+async function buildDecks(sim: Sim, wait = 600_000) {
+  let s = await sim.state();
+  if (s.phase !== 'deckbuilding') return s;
+  sim.wait(wait);
+  for (const p of s.players) if (s.phase === 'deckbuilding' && s.deck!.ready[p] === undefined) s = await sim.must(p, { type: 'deckReady', ready: true });
+  return s;
 }
 async function league(sim: Sim, ps: string[]) {
   for (;;) {
@@ -415,7 +424,19 @@ test('operator can skip a pick, a pack, or the whole draft (tests)', async () =>
   sim.wait(500); s = await sim.must('gui', { type: 'tick' });
   assert.deepEqual(s.draft!.pos, { pack: 2, pick: 1 });
   s = await sim.must('gui', { type: 'hostSkipDraft', scope: 'draft' });
+  assert.equal(s.phase, 'deckbuilding');
+  // deckbuilding: no time limit, ready can be undone, the operator can start play
+  sim.wait(3 * 3600 * 1000);
+  s = await sim.must('gui', { type: 'tick' });
+  assert.equal(s.phase, 'deckbuilding', 'never times out');
+  s = await sim.must('zeca', { type: 'deckReady', ready: true });
+  assert.ok(s.deck!.ready.zeca);
+  s = await sim.must('zeca', { type: 'deckReady', ready: false });
+  assert.equal(s.deck!.ready.zeca, undefined);
+  r = await sim.act('zeca', { type: 'hostStartPlay' }); assert.equal(!r.ok && r.error, 'OPERATOR_ONLY');
+  s = await sim.must('gui', { type: 'hostStartPlay' });
   assert.equal(s.phase, 'league');
+  assert.ok(sim.store.telemetry.some((t) => t.type === 'deckbuilding_completed' && t.data.forced === true && (t.data.ms as number) >= 3 * 3600 * 1000));
   assert.equal(sim.store.telemetry.filter((t) => t.type === 'draft_skipped').length, 3);
 });
 
@@ -456,6 +477,9 @@ test('bots: 1 human + 7 bots play a whole event; bots vote, pick, counter-sign a
     if (!s.draft!.transferUntil) { s = await sim.must('gui', { type: 'tick' }); }
   }
   s = await sim.state();
+  assert.equal(s.phase, 'deckbuilding');
+  assert.equal(Object.keys(s.deck!.ready).length, 6, 'bots are ready at once');
+  s = await buildDecks(sim);
   assert.equal(s.phase, 'league');
   // league: bot-vs-bot matches already played; humans report, bots counter-sign
   for (let guard = 0; guard < 20 && s.phase === 'league'; guard++) {
@@ -737,7 +761,7 @@ test('the elimination draw and swiss round 1 are the same on phone and server', 
   await sim.must(ps[0], { type: 'beginDraft' });
   // play to the last pick, then let the phone predict the transition
   await sim.must(ps[0], { type: 'hostSkipDraft', scope: 'draft' });
-  const s = await sim.state();
+  const s = await buildDecks(sim);
   assert.equal(s.phase, 'league');
   const again = seededRng(`${s.id}:${s.createdAt}:swiss:1`);
   const { swissPair } = await import('../src/domain/swiss');

@@ -37,7 +37,7 @@ export function OperatorPanel({ s, me, act, busy, onClose }: { s: EventState; me
           <Row>
             <Sm disabled={busy || !!s.draft.transferUntil} onClick={() => act({ type: 'hostSkipDraft', scope: 'pick' })}>Skip pick</Sm>
             <Sm disabled={busy || !!s.draft.transferUntil} onClick={() => act({ type: 'hostSkipDraft', scope: 'pack' })}>Skip pack</Sm>
-            <Sm disabled={busy} onClick={() => { act({ type: 'hostSkipDraft', scope: 'draft' }); onClose(); }}>Skip to league</Sm>
+            <Sm disabled={busy} onClick={() => { act({ type: 'hostSkipDraft', scope: 'draft' }); onClose(); }}>Skip to deckbuilding</Sm>
           </Row>
         </div>
       )}
@@ -45,6 +45,13 @@ export function OperatorPanel({ s, me, act, busy, onClose }: { s: EventState; me
         <div className="panel col" style={{ gap: 8 }}>
           <span className="mono label">FORCE A PICK CONFIRMATION</span>
           <Row>{s.players.filter((p) => !s.draft!.confirmed[p]).map((p) => <Sm key={p} disabled={busy} onClick={() => act({ type: 'hostForceConfirm', player: p })}>{nameOf(p)}</Sm>)}</Row>
+        </div>
+      )}
+      {s.phase === 'deckbuilding' && s.deck && (
+        <div className="panel col" style={{ gap: 8 }}>
+          <span className="mono label">DECKBUILDING ({s.players.filter((p) => s.deck!.ready[p] !== undefined).length}/{s.players.length} READY)</span>
+          <Row><Sm disabled={busy} onClick={() => { act({ type: 'hostStartPlay' }); onClose(); }}>Start play now</Sm></Row>
+          <span className="mono note">Ends deckbuilding even if someone has not tapped READY.</span>
         </div>
       )}
       {s.phase === 'league' && L && (
