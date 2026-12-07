@@ -15,7 +15,7 @@ body:has(.lc-over) .x3q,body:has(.lc-over) .x3r,body:has(.lc-over) .x3t,body:has
 .optrow{display:grid;grid-template-columns:minmax(0,1fr) 44px;gap:6px}.qbtn{min-width:32px;min-height:32px;border:1px solid var(--line2);background:transparent;color:var(--mute);font-size:13px;font-weight:700;cursor:pointer;border-radius:50%}.optrow .qbtn{border-radius:0;min-height:56px;background:var(--panel)}.qbtn:hover,.qbtn:focus-visible{color:var(--a);border-color:var(--a)}
 .sheet{position:absolute;inset:0;z-index:55;display:flex;align-items:flex-end;padding:12px;background:#05070ad9}.sheet-in{width:100%;max-height:86%;overflow-y:auto;border-color:var(--a)}.sheet-list{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px;font-size:11px;line-height:1.5;color:var(--ink);letter-spacing:.04em}
 /* ───────── TV central (#central): sized in vw so 1920×1080 and other 16:9 screens look the same ───────── */
-.tv{position:fixed;inset:0;overflow:hidden;background:#05070a;color:var(--ink,#E8EEF4);font-family:inherit;display:grid;grid-template-rows:auto 1fr auto;--a:#36E3FF;--tvp:1.2vw}
+.tv{position:fixed;inset:0;overflow:hidden;background:#05070a;color:var(--ink,#E8EEF4);font-family:inherit;display:grid;grid-template-rows:auto 1fr auto auto;--a:#36E3FF;--tvp:1.2vw}
 .tv>.bgl{position:absolute!important;inset:0;z-index:0;opacity:.7}
 .tv>*:not(.bgl):not(.tv-banner):not(.tv-link){position:relative;z-index:1}
 .tv-link{z-index:1}
@@ -144,3 +144,13 @@ body:has(.lc-over) .x3q,body:has(.lc-over) .x3r,body:has(.lc-over) .x3t,body:has
 .lc-kp-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:11px;letter-spacing:.18em;color:var(--dim)}.lc-kp-head b{font-size:clamp(28px,5vh,40px);color:var(--a);letter-spacing:.02em}
 .lc-kp-grid{grid-template-columns:repeat(4,minmax(0,1fr))}.lc-kp-key{min-height:clamp(38px,6vh,52px)}
 .lc-kp-actions .btn{min-height:44px}
+
+/* THE CUBE, narrator strip above the ticker: fixed height, so the screen never jumps when it speaks */
+.tv-narr{display:flex;align-items:center;gap:1.1vw;padding:.7vw 2vw;height:5.6vw;box-sizing:border-box;border-top:1px solid #2A1416;background:linear-gradient(90deg,#1A070980,#05070ae6 60%)}
+.tv-narr .tv-eye{width:3.6vw;height:3.6vw;opacity:.55;transition:opacity .3s,box-shadow .3s}.tv-narr .tv-eye svg{width:2.4vw}
+.tv-narr.on .tv-eye{opacity:1;box-shadow:0 0 1.6vw #FF2D2Dcc;animation:tvpulse 1.6s ease-in-out infinite}
+.tv-narr-body{min-width:0;display:flex;flex-direction:column;gap:.15vw}
+.tv-narr small{font-family:ui-monospace,Menlo,monospace;font-size:.75vw;letter-spacing:.22em;color:#7A3A3E}.tv-narr.on small{color:#FF6A6A}
+.tv-narr p{margin:0;font-size:1.6vw;font-weight:600;line-height:1.18;color:#FFE1E1;letter-spacing:.01em;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.tv-caret{font-style:normal;color:#FF2D2D;margin-left:.1em;animation:tvblink 1s steps(1) infinite}
+@media (prefers-reduced-motion:reduce){.tv-narr.on .tv-eye,.tv-caret{animation:none}}

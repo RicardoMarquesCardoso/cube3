@@ -1,7 +1,7 @@
 // Builds the site into docs/ (served by GitHub Pages) and the edge function bundle.
 //   node build.mjs           → docs/ + supabase/functions/cube3-act/index.ts
 import { build } from 'esbuild';
-import { mkdirSync, copyFileSync, writeFileSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { mkdirSync, copyFileSync, writeFileSync, readFileSync, readdirSync, rmSync, existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 
 const out = 'docs';
@@ -17,7 +17,13 @@ const v = createHash('sha256').update(js).digest('hex').slice(0, 10);
 writeFileSync(`${out}/app.js`, js);
 
 const css = readFileSync('src/styles.css', 'utf8');
-for (const f of readdirSync('public')) copyFileSync(`public/${f}`, `${out}/${f}`);
+for (const f of readdirSync('public', { withFileTypes: true })) if (f.isFile()) copyFileSync(`public/${f.name}`, `${out}/${f.name}`);
+// THE CUBE's voice: generated clips public/voice/<clip>.mp3 (see voice/LINES.csv); the TV plays a line from clips
+// only when all its clips are listed in voice/manifest.json, otherwise it uses the browser voice.
+mkdirSync(`${out}/voice`, { recursive: true });
+const voice = existsSync('public/voice') ? readdirSync('public/voice').filter((f) => f.endsWith('.mp3')) : [];
+for (const f of voice) copyFileSync(`public/voice/${f}`, `${out}/voice/${f}`);
+writeFileSync(`${out}/voice/manifest.json`, JSON.stringify(voice.map((f) => f.slice(0, -4)).sort()));
 writeFileSync(`${out}/.nojekyll`, '');
 
 // supabase-js only for Realtime; pinned version from the npm CDN. Polling works without it.

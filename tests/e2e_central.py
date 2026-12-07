@@ -66,6 +66,15 @@ with sync_playwright() as pw:
     wait_text(tv, 'SUBJECTS ROUTED TO LOBBY', 10000)
     assert tv.locator('svg.tv-qr').count() == 1 and 'SCAN TO JOIN' in tv.locator('.tv-main').inner_text()
     tv.screenshot(path=f'{SHOTS}/tv-02-lobby.png')
+    # THE CUBE: the narrator strip says its first line when the TV links, typed in light red
+    tv.locator('.tv-narr.on').wait_for(timeout=8000)
+    heard = []
+    def narr(tag):
+        n = tv.locator('.tv-narr p')
+        txt = n.get_attribute('aria-label') if n.count() else None
+        if txt and txt not in heard: heard.append(txt); print(f'  CUBE [{tag}]:', txt)
+        return txt
+    narr('link')
 
     def vote(choice):   # bots vote at random: wait out runoffs and 'the cube decides'
         s = act(phone, {'type': 'castVote', 'choice': choice})
@@ -79,12 +88,17 @@ with sync_playwright() as pw:
     wait_text(tv, 'SELECTED:'); time.sleep(0.5); tv.screenshot(path=f'{SHOTS}/tv-03-vote.png')
     act(phone, {'type': 'toFormatVote'}); vote('champions')
     act(phone, {'type': 'toSeating'})
-    wait_text(tv, 'SEATING IS FINAL'); tv.screenshot(path=f'{SHOTS}/tv-04-seating.png')
+    wait_text(tv, 'SEATING IS FINAL'); time.sleep(3); narr('seating'); tv.screenshot(path=f'{SHOTS}/tv-04-seating.png')
     act(phone, {'type': 'beginDraft'})
     time.sleep(2.5); act(phone, {'type': 'confirmPick'}) if not state(phone)['draft']['confirmed'].get('gui') else None
-    wait_text(tv, 'PACK 1/3'); time.sleep(1); tv.screenshot(path=f'{SHOTS}/tv-05-draft.png')
+    wait_text(tv, 'PACK 1/3'); time.sleep(1)
+    for _ in range(16):
+        if narr('draft') and 'left' in (narr('draft') or ''): break
+        time.sleep(0.5)
+    time.sleep(2.5); tv.screenshot(path=f'{SHOTS}/tv-05-draft.png')
+    assert any('left' in h for h in heard), heard
     act(phone, {'type': 'hostSkipDraft', 'scope': 'draft'})
-    wait_text(tv, 'DECKBUILDING · NO TIME LIMIT'); time.sleep(2.2); tv.screenshot(path=f'{SHOTS}/tv-06-deckbuilding.png')
+    wait_text(tv, 'DECKBUILDING · NO TIME LIMIT'); time.sleep(4); narr('deck'); tv.screenshot(path=f'{SHOTS}/tv-06-deckbuilding.png')
     act(phone, {'type': 'deckReady', 'ready': True})
 
     # league: play the operator's table live, with life totals, while bots finish theirs
@@ -139,7 +153,10 @@ with sync_playwright() as pw:
         cur = (k.get('tb') or {}).get(m['key']) or k.get(m['key'])
         if cur and cur['status'] == 'awaiting_confirmation': act(phone, {'type': 'matchConfirm', 'id': m['key']})
     wait_text(tv, 'THE CUBE HAS CHOSEN ITS CHAMPION', 15000)
-    time.sleep(4); tv.screenshot(path=f'{SHOTS}/tv-10-champion.png')
+    for _ in range(20):
+        narr('champion'); time.sleep(0.5)
+    tv.screenshot(path=f'{SHOTS}/tv-10-champion.png')
+    print('THE CUBE said:', len(heard), 'lines')
     tv.locator('.tv-recap').wait_for(timeout=40000)
     assert 'MOMENT OF THE NIGHT' in tv.locator('.tv-main').inner_text()
     time.sleep(1); tv.screenshot(path=f'{SHOTS}/tv-11-recap.png')

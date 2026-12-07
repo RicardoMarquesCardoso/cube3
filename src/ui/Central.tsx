@@ -14,6 +14,7 @@ import type { SwissStanding } from '../domain/swiss';
 import { photoOf, tone, Background } from './Fx';
 import { qrMatrix, qrPath } from '../domain/qr';
 import { commentary, recap, Line } from '../shared/commentary';
+import { useNarrator, NarratorStrip } from './Narrator';
 
 /** The app's own address (no #central), so phones scanning the TV land on the app. */
 const appUrl = () => { try { return `${location.origin}${location.pathname}${location.search}`; } catch { return 'https://ricardomarquescardoso.github.io/cube3/'; } };
@@ -39,22 +40,6 @@ function TvCurve({ curve, tall }: { curve: [number, number, number][]; tall?: bo
     </svg>
   );
 }
-/** Browser voice for special moments only (opening, draft, play, final, champion). */
-function speak(text: string) {
-  try {
-    const sy = window.speechSynthesis; if (!sy) return;
-    const u = new SpeechSynthesisUtterance(text);
-    const vs = sy.getVoices(), v = vs.find((x) => x.lang === 'en-GB' && /male|daniel|arthur|george/i.test(x.name)) ?? vs.find((x) => x.lang === 'en-GB') ?? vs.find((x) => x.lang.startsWith('en'));
-    if (v) u.voice = v;
-    u.lang = 'en-GB'; u.rate = 0.92; u.pitch = 0.7; u.volume = 1;
-    sy.speak(u);
-  } catch { /* no voice on this browser */ }
-}
-const PHASE_VOICE: Record<string, string> = {
-  vote: 'Protocol open. Choose your cube.', draft: 'Draft sequence initiated.', deckbuilding: 'Draft complete. Build your deck.',
-  league: 'Tournament protocol active.', ko: 'Elimination protocol engaged. One player will remain.',
-};
-
 const ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 function myCode(): string {
   try {
@@ -90,7 +75,6 @@ export function Central() {
   const played = useRef(0), announced = useRef(0);
   const [banner, setBanner] = useState<{ text: string; until: number } | null>(null);
   const [voice, setVoice] = useState(true);
-  const spoken = useRef<Set<string> | null>(null), lastPhase = useRef<string | null>(null);
   const lines = useMemo<Line[]>(() => (snap ? commentary(snap.state) : []), [snap]);
 
   // clock: keep in step with the server
@@ -129,16 +113,8 @@ export function Central() {
       if (s.announce.until > net.now()) setBanner({ text: s.announce.text, until: Math.max(s.announce.until, net.now() + 3500) });
     }
   }, [snap, sound]);
-  // voice: phase changes and the commentary lines marked for it; never the backlog present when the TV linked
-  useEffect(() => {
-    const s = snap?.state; if (!s) return;
-    const say: string[] = [];
-    if (lastPhase.current && lastPhase.current !== s.phase && PHASE_VOICE[s.phase] && !(s.phase === 'ko' && lastPhase.current === 'league' && s.format === 'swiss')) say.push(PHASE_VOICE[s.phase]);
-    lastPhase.current = s.phase;
-    if (!spoken.current) spoken.current = new Set(lines.filter((l) => l.voice).map((l) => l.key));
-    for (const l of [...lines].reverse()) if (l.voice && !spoken.current.has(l.key)) { spoken.current.add(l.key); say.push(l.voice); }
-    if (sound && voice) for (const t of say) speak(t);
-  }, [snap, lines, sound, voice]);
+  // the narrator: THE CUBE says and writes its lines (voice only after the sound click, and while VOICE is ON)
+  const narr = useNarrator(snap?.state ?? null, net.now(), sound && voice);
 
   const now = net.now();
   const s = snap ? advance(snap.state, now) : null;
@@ -183,6 +159,7 @@ export function Central() {
         {s.phase === 'champion' && <TvEnd s={s} now={now} lines={lines} />}
         {s.phase === 'cancelled' && <div className="tv-center"><h1>PROTOCOL TERMINATED.</h1></div>}
       </main>
+      <NarratorStrip view={narr} />
       <footer className="tv-ticker" aria-live="polite">
         {(() => {
           const fresh = lines.filter((l) => now - l.at < 15 * 60000).slice(0, 3);
@@ -252,7 +229,7 @@ function TvSeats({ s }: { s: EventState }) {
   );
 }
 // Draft: the timer is the screen. It grows and turns from cyan to amber to red as the pick runs out;
-// at zero it blinks and waits (the draft never advances on its own). The Cube comments from amber on.
+// at zero it blinks and waits (the draft never advances on its own). THE CUBE comments in the narrator strip.
 // Thresholds scale with the pick: warn at min(30 s, 50 %), critical at min(10 s, 25 %).
 function TvDraft({ s, now }: { s: EventState; now: number }) {
   const d = s.draft; if (!d) return null;
@@ -265,9 +242,6 @@ function TvDraft({ s, now }: { s: EventState; now: number }) {
     : left <= 0 ? 'exp' : left <= Math.min(10000, dur * 0.25) ? 'crit' : left <= Math.min(30000, dur * 0.5) ? 'warn' : 'calm';
   const danger = st === 'crit' || st === 'exp';
   const who = pending.map(nameOf);
-  const line = st === 'exp' ? 'The timer has expired. I will wait. I am very good at waiting.'
-    : st === 'crit' ? (pending.length === 1 ? `${who[0]} is still deciding. It has been noted.` : `${pending.length} subjects are still deciding. It has been noted.`)
-    : st === 'warn' ? 'Time is a finite resource. Some of you are spending it generously.' : '';
   const arrow = dirLabel(d.pos.pack).startsWith('◀') ? '◀' : '▶';
   return (
     <div className={`tv-draft ${st}`}>
@@ -277,12 +251,6 @@ function TvDraft({ s, now }: { s: EventState; now: number }) {
         <div className="tv-dr-timer">{moving ? 'TRANSFER' : waiting ? 'READY' : down(left)}</div>
         <div className="tv-bar"><i style={{ width: `${Math.max(0, Math.min(1, left / dur)) * 100}%` }} /></div>
         <div className="tv-dr-status">{st === 'exp' ? `TIME EXPIRED · AWAITING ${who.join(', ')}` : `${done}/${s.seats.length} INPUTS RECEIVED · ${pickIndex(d.pos)}/${totalPicks()} · NEXT: DECKBUILDING`}</div>
-        {line && (
-          <div className="tv-cube" key={st}>
-            <div className="tv-eye" aria-hidden="true"><svg viewBox="0 0 26 12"><path d="M1 6 Q13 -2 25 6 Q13 14 1 6 Z" /><rect x="11" y="3" width="4" height="6" /></svg></div>
-            <div><small>▸ TX // THE CUBE</small><p>{line}</p></div>
-          </div>
-        )}
       </div>
       <div className="tv-dr-seats">
         <span className="tv-dr-tag">SEATING<br />ORDER {arrow}</span>
