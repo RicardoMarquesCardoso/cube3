@@ -47,6 +47,12 @@ async function league(sim: Sim, ps: string[]) {
     await sim.must(ps[ps.length - 1], { type: 'nextRound' });
   }
 }
+/** plays games until the match is decided, winners in order, then both confirm */
+async function playGames(sim: Sim, id: string, a: string, b: string, winners: string[]) {
+  for (const w of winners) await sim.must(a, { type: 'gameEnd', id, loser: w === a ? b : a });
+  await sim.must(a, { type: 'matchConfirm', id });
+  return sim.must(b, { type: 'matchConfirm', id });
+}
 async function ko(sim: Sim) {
   for (let guard = 0; guard < 20; guard++) {
     const s = await sim.state();
@@ -54,14 +60,9 @@ async function ko(sim: Sim) {
     for (const key of ['sf1', 'sf2', 'final'] as const) {
       const m = s.ko![key];
       if (!m || m.status === 'completed') continue;
-      if (m.status === 'ready') { await sim.must(m.a, { type: 'koStart', key }); break; }
-      if (m.status === 'in_progress') {
-        // first semi goes to game 3 to exercise the path
-        const tie = key === 'sf1';
-        await sim.must(m.a, { type: 'koReport', key, a: tie ? 1 : 2, b: tie ? 1 : 0 });
-        await sim.must(m.b, { type: 'koConfirm', key }); break;
-      }
-      if (m.status === 'game3') { await sim.must(m.b, { type: 'koGame3', key, winner: m.b }); await sim.must(m.a, { type: 'koConfirm', key }); break; }
+      if (m.status === 'ready') { await sim.must(m.a, { type: 'matchStart', id: key }); break; }
+      // first semi goes to game 3 to exercise the path
+      await playGames(sim, key, m.a, m.b, key === 'sf1' ? [m.a, m.b, m.b] : [m.a, m.a]); break;
     }
   }
 }
@@ -100,7 +101,7 @@ for (const n of [4, 5, 8, 10]) {
     const row = await sim.store.load(sim.eventId);
     assert.equal(sim.store.rows.get(sim.eventId)!.active, false, 'finished event no longer active');
     const types = new Set(sim.store.telemetry.map((t) => t.type));
-    for (const t of ['player_joined', 'event_created', 'vote_cast', 'vote_resolved', 'seating_assigned', 'pick_started', 'pick_confirmed', 'pick_completed', 'draft_completed', 'match_started', 'match_reported', 'match_confirmed', 'league_completed', 'ko_confirmed', 'event_completed'])
+    for (const t of ['player_joined', 'event_created', 'vote_cast', 'vote_resolved', 'seating_assigned', 'pick_started', 'pick_confirmed', 'pick_completed', 'draft_completed', 'match_started', 'match_reported', 'match_confirmed', 'match_completed', 'game_ended', 'game_started', 'league_completed', 'event_completed'])
       assert.ok(types.has(t), `telemetry ${t}`);
     assert.ok(sim.store.telemetry.filter((t) => t.type === 'pick_confirmed').every((t) => (t.data.ms as number) >= 0), 'no negative pick times');
     assert.ok(row);
@@ -212,8 +213,8 @@ test('results need the opponent; dispute; operator correction; knockout counter-
   await sim.must(m.a, { type: 'matchStart', id: m.id });
   r = await sim.act(m.a, { type: 'matchReport', id: m.id, a: 3, b: 0 }); assert.equal(!r.ok && r.error, 'INVALID_SCORE');
   await sim.must(m.a, { type: 'matchReport', id: m.id, a: 2, b: 0 });
-  r = await sim.act(m.a, { type: 'matchConfirm', id: m.id }); assert.equal(!r.ok && r.error, 'OPPONENT_MUST_CONFIRM');
-  r = await sim.act(other, { type: 'matchConfirm', id: m.id }); assert.equal(!r.ok && r.error, 'OPPONENT_MUST_CONFIRM');
+  r = await sim.act(m.a, { type: 'matchConfirm', id: m.id }); assert.equal(!r.ok && r.error, 'ALREADY_CONFIRMED');
+  r = await sim.act(other, { type: 'matchConfirm', id: m.id }); assert.equal(!r.ok && r.error, 'NOT_YOUR_MATCH');
   s = await sim.must(m.b, { type: 'matchDispute', id: m.id });
   assert.equal(s.league!.matches[0].status, 'in_progress');
   r = await sim.act(ps[3], { type: 'nextRound' }); assert.equal(!r.ok && r.error, 'ROUND_IN_PROGRESS');
@@ -224,17 +225,20 @@ test('results need the opponent; dispute; operator correction; knockout counter-
   await league(sim, ps);
   s = await sim.state();
   const f = s.ko!.final!;
-  await sim.must(f.a, { type: 'koStart', key: 'final' });
-  s = await sim.must(f.a, { type: 'koReport', key: 'final', a: 2, b: 0 });
+  await sim.must(f.a, { type: 'matchStart', id: 'final' });
+  await sim.must(f.a, { type: 'gameEnd', id: 'final', loser: f.b });
+  s = await sim.must(f.b, { type: 'gameEnd', id: 'final', loser: f.b });
   assert.equal(s.ko!.final!.status, 'awaiting_confirmation'); assert.equal(s.phase, 'ko');
-  r = await sim.act(f.a, { type: 'koConfirm', key: 'final' }); assert.equal(!r.ok && r.error, 'OPPONENT_MUST_CONFIRM');
-  s = await sim.must(f.b, { type: 'koDispute', key: 'final' });
-  assert.equal(s.ko!.final!.status, 'in_progress');
-  await sim.must(f.b, { type: 'koReport', key: 'final', a: 1, b: 1 });
-  s = await sim.must(f.a, { type: 'koConfirm', key: 'final' });
-  assert.equal(s.ko!.final!.status, 'game3');
+  assert.deepEqual(s.ko!.final!.score, { a: 2, b: 0 });
+  s = await sim.must(f.a, { type: 'matchConfirm', id: 'final' });
+  assert.equal(s.phase, 'ko', 'one confirmation is not enough');
+  s = await sim.must(f.b, { type: 'matchDispute', id: 'final' });
+  assert.equal(s.ko!.final!.status, 'in_progress'); assert.equal(s.ko!.final!.games!.length, 1, 'last game reopened');
+  s = await sim.must(f.b, { type: 'gameEnd', id: 'final', loser: f.a });
+  assert.equal(s.ko!.final!.status, 'in_progress', '1–1 → game 3');
   s = await sim.must(ps.includes(s.host) ? s.host : ps[0], { type: 'hostSetKo', key: 'final', winner: f.b });
   assert.equal(s.phase, 'champion'); assert.equal(s.champion, f.b);
+  assert.equal(s.ko!.final!.scoreLabel, '1\u20132');
   r = await sim.act(ps[0], { type: 'hostCancel' }); assert.equal(!r.ok && r.error, 'ALREADY_RESOLVED');
 });
 
@@ -311,10 +315,9 @@ async function playKo(sim: Sim, pick: (m: { a: string; b: string }) => string) {
     const all = [...Object.values(s.ko!.tb ?? {}), s.ko!.sf1, s.ko!.sf2, s.ko!.final].filter(Boolean) as any[];
     const m = all.find((x) => x.status !== 'completed');
     if (!m) throw new Error('stuck');
-    if (m.status === 'ready') { await sim.must(m.a, { type: 'koStart', key: m.key }); continue; }
+    if (m.status === 'ready') { await sim.must(m.a, { type: 'matchStart', id: m.key }); continue; }
     const w = pick(m);
-    await sim.must(m.a, { type: 'koReport', key: m.key, a: w === m.a ? 2 : 0, b: w === m.b ? 2 : 0 });
-    await sim.must(m.b, { type: 'koConfirm', key: m.key });
+    await playGames(sim, m.key, m.a, m.b, [w, w]);
   }
 }
 
@@ -460,11 +463,62 @@ test('bots: 1 human + 7 bots play a whole event; bots vote, pick, counter-sign a
     if (!m) break;
     const h = ['gui', 'zeca'].find((p) => p === m.a || p === m.b)!;
     assert.ok(h, 'only matches with humans are left');
-    if (m.status === 'ready') { s = await sim.must(h, { type: 'koStart', key: m.key }); continue; }
+    if (m.status === 'ready') { s = await sim.must(h, { type: 'matchStart', id: m.key }); continue; }
     const other = h === m.a ? m.b : m.a;
-    s = await sim.must(h, { type: 'koReport', key: m.key, a: h === m.a ? 2 : 0, b: h === m.b ? 2 : 0 });
-    if (!other.startsWith('bot')) s = await sim.must(other, { type: 'koConfirm', key: m.key });
+    await sim.must(h, { type: 'gameEnd', id: m.key, loser: other });
+    await sim.must(h, { type: 'gameEnd', id: m.key, loser: other });
+    s = await sim.must(h, { type: 'matchConfirm', id: m.key });
+    if (!other.startsWith('bot')) s = await sim.must(other, { type: 'matchConfirm', id: m.key });
   }
   assert.equal(s.phase, 'champion');
   assert.ok(sim.store.telemetry.some((t) => t.type === 'pick_confirmed' && t.data.bot));
+});
+
+test('match console: games, running score, both confirmations, undo, synced life', async () => {
+  const sim = new Sim();
+  const ps = await lobby(sim, 4);
+  await sim.must('gui', { type: 'startVote' });
+  await votes(sim, ps, () => 'MODERN');
+  await sim.must('gui', { type: 'toFormatVote' });
+  await sim.must('gui', { type: 'toSeating' });
+  await sim.must('gui', { type: 'beginDraft' });
+  await draft(sim, ps);
+  let s = await sim.state();
+  const m = s.league!.matches[0], other = ps.find((p) => p !== m.a && p !== m.b)!;
+  // lives refused before the match runs
+  let r = await sim.life(m.a, m.id, 1, [{ side: 1, d: -3 }]); assert.equal(!r.ok && r.error, 'MATCH_NOT_RUNNING');
+  await sim.must(m.a, { type: 'matchStart', id: m.id });
+  r = await sim.life(other, m.id, 1, [{ side: 1, d: -3 }]); assert.equal(!r.ok && r.error, 'NOT_YOUR_MATCH');
+  r = await sim.life(m.a, m.id, 2, [{ side: 1, d: -3 }]); assert.equal(!r.ok && r.error, 'STALE_GAME');
+  // both phones tap at the same time: deltas merge
+  const [x, y] = await Promise.all([sim.life(m.a, m.id, 1, [{ side: 1, d: -3 }]), sim.life(m.b, m.id, 1, [{ side: 0, d: -5 }])]);
+  assert.ok(x.ok && y.ok);
+  sim.wait(10_000);
+  r = await sim.life(m.b, m.id, 1, [{ side: 1, d: -17 }]);
+  assert.ok(r.ok); assert.deepEqual(r.life!.life, [15, 0]); assert.ok(r.life!.curve.length >= 2);
+  // game 1 to A by life; record keeps life and curve
+  s = await sim.must(m.b, { type: 'gameEnd', id: m.id, loser: m.b, game: 1 });
+  let cur = s.league!.matches[0];
+  assert.equal(cur.games![0].by, 'life'); assert.deepEqual(cur.games![0].life, [15, 0]); assert.equal(cur.status, 'in_progress');
+  // stale double tap of the same game end is refused
+  r = await sim.act(m.a, { type: 'gameEnd', id: m.id, loser: m.b, game: 1 }); assert.equal(!r.ok && r.error, 'STALE_GAME');
+  // game 2: new game starts at 20; B concedes nothing, A concedes
+  r = await sim.life(m.a, m.id, 2, [{ side: 0, d: -1 }]); assert.deepEqual(r.ok && r.life!.life, [19, 20]);
+  s = await sim.must(m.a, { type: 'gameEnd', id: m.id, loser: m.a });
+  cur = s.league!.matches[0];
+  assert.equal(cur.games![1].by, 'concede');
+  assert.equal(cur.status, 'awaiting_confirmation', 'league: 2 games → 1–1 draw');
+  assert.deepEqual(cur.score, { a: 1, b: 1 });
+  // undo last game → play continues
+  s = await sim.must(m.b, { type: 'gameUndo', id: m.id });
+  assert.equal(s.league!.matches[0].status, 'in_progress'); assert.equal(s.league!.matches[0].games!.length, 1);
+  s = await sim.must(m.a, { type: 'gameEnd', id: m.id, loser: m.b });
+  assert.deepEqual(s.league!.matches[0].score, { a: 2, b: 0 });
+  r = await sim.act(other, { type: 'matchConfirm', id: m.id }); assert.equal(!r.ok && r.error, 'NOT_YOUR_MATCH');
+  s = await sim.must(m.b, { type: 'matchConfirm', id: m.id });
+  assert.equal(s.league!.matches[0].status, 'awaiting_confirmation');
+  s = await sim.must(m.a, { type: 'matchConfirm', id: m.id });
+  assert.equal(s.league!.matches[0].status, 'completed');
+  r = await sim.life(m.a, m.id, 3, [{ side: 0, d: -1 }]); assert.equal(!r.ok && r.error, 'MATCH_NOT_RUNNING');
+  assert.ok(sim.store.telemetry.some((t) => t.type === 'game_ended' && t.data.by === 'life'));
 });

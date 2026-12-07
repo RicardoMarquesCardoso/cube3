@@ -37,3 +37,28 @@ export const WOUND_THRESHOLDS = { ferido: 15, muitoFerido: 10 };
 export const woundState = (life: number): Wound =>
   life <= WOUND_THRESHOLDS.muitoFerido ? 'muito_ferido' : life <= WOUND_THRESHOLDS.ferido ? 'ferido' : 'normal';
 export const woundLevel = (w: Wound) => (w === 'normal' ? 0 : w === 'ferido' ? 1 : 2);
+
+// ───────── synced table counter (server-side record) ─────────
+/** The live life totals of one match's current game, kept apart from the event state. */
+export interface LifeRow { game: number; life: [number, number]; curve: [number, number, number][]; t0: number }
+/** delta on a side, or an absolute value (manual entry / undo of a manual entry) */
+export type LifeOp = { side: 0 | 1; d?: number; set?: number };
+export const START_LIFE = 20;
+export const freshLife = (game: number, now: number): LifeRow => ({ game, life: [START_LIFE, START_LIFE], curve: [[0, START_LIFE, START_LIFE]], t0: now });
+/** Applies a batch of ops; curve points closer than 3 s merge so the record stays small (≤ 240 points). */
+export function applyLifeOps(row: LifeRow, ops: LifeOp[], now: number): LifeRow {
+  const life: [number, number] = [row.life[0], row.life[1]];
+  for (const o of ops) {
+    if (o.side !== 0 && o.side !== 1) continue;
+    if (typeof o.set === 'number' && Number.isFinite(o.set)) life[o.side] = clampLife(o.set);
+    else if (typeof o.d === 'number' && Number.isFinite(o.d)) life[o.side] = clampLife(life[o.side] + o.d);
+  }
+  if (life[0] === row.life[0] && life[1] === row.life[1]) return row;
+  const t = Math.max(0, Math.round((now - row.t0) / 1000));
+  const curve = row.curve.slice();
+  const last = curve[curve.length - 1];
+  if (last && t - last[0] < 3 && curve.length > 1) curve[curve.length - 1] = [last[0], life[0], life[1]];
+  else curve.push([t, life[0], life[1]]);
+  return { ...row, life, curve: curve.length > 240 ? [curve[0], ...curve.slice(-239)] : curve };
+}
+const clampLife = (v: number) => Math.max(-99, Math.min(999, Math.round(v)));

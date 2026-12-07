@@ -11,13 +11,18 @@ const LOCAL_API = (() => {
 })();
 const FN = LOCAL_API ? `${LOCAL_API}/act` : `${SUPABASE_URL}/functions/v1/cube3-act`;
 const REST = LOCAL_API ? `${LOCAL_API}/events` : `${SUPABASE_URL}/rest/v1/cube3_events`;
+const LIVES = LOCAL_API ? `${LOCAL_API}/lives` : `${SUPABASE_URL}/rest/v1/cube3_lives`;
 const H = { apikey: ANON_KEY, Authorization: `Bearer ${ANON_KEY}` };
 
 export interface Snapshot { id: string; version: number; state: EventState }
 export interface Resp {
   ok: boolean; serverNow: number; error?: string; eventId?: string; version?: number;
   state?: EventState; me?: string | null; reply?: { myVote?: string | null; me?: string | null; host?: boolean };
+  life?: LifeRow; lifeVersion?: number;
 }
+export interface LifeRow { game: number; life: [number, number]; curve: [number, number, number][]; t0: number }
+export interface LifeSnap { row: LifeRow; version: number }
+export type LifeOp = { side: 0 | 1; d?: number; set?: number };
 
 // ───────── storage (may be unavailable) ─────────
 const ls = {
@@ -139,4 +144,39 @@ export function watch(eventId: string, onSnap: (s: Snapshot) => void, onLink: (l
     document.removeEventListener('visibilitychange', vis); window.removeEventListener('online', vis);
     if (sb && ch) try { sb.removeChannel(ch); } catch { /* ignore */ }
   };
+}
+
+// ───────── synced life totals (one row per running match, apart from the event) ─────────
+export const sendLife = (eventId: string, id: string, game: number, ops: LifeOp[]) => post({ op: 'life', eventId, token: deviceToken(), id, game, ops }, 8000);
+export async function fetchLife(eventId: string, id: string): Promise<LifeSnap | null> {
+  try {
+    const r = await fetch(`${LIVES}?key=eq.${encodeURIComponent(eventId + ':' + id)}&select=game,life,curve,t0,version`, { headers: H, cache: 'no-store' });
+    if (!r.ok) return null;
+    const x = ((await r.json()) as (LifeRow & { version: number })[])[0];
+    return x ? { row: { game: x.game, life: x.life, curve: x.curve, t0: Number(x.t0) }, version: x.version } : null;
+  } catch { return null; }
+}
+/** Follows one match's life row (Realtime, with polling as a safety net). */
+export function watchLife(eventId: string, id: string, onSnap: (s: LifeSnap) => void): () => void {
+  let stopped = false, live = false;
+  const pull = async () => { const s = await fetchLife(eventId, id); if (!stopped && s) onSnap(s); };
+  const sb = LOCAL_API ? null : supa();
+  let ch: Channel | null = null;
+  if (sb) {
+    try {
+      ch = sb.channel(`cube3life:${eventId}:${id}`)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'cube3_lives', filter: `key=eq.${eventId}:${id}` },
+          (p: { new?: LifeRow & { version: number } }) => {
+            const n = p.new;
+            if (n && Array.isArray(n.life) && typeof n.version === 'number') onSnap({ row: { game: n.game, life: n.life, curve: n.curve, t0: Number(n.t0) }, version: n.version });
+            else void pull();
+          })
+        .subscribe((status: string) => { live = status === 'SUBSCRIBED'; if (live) void pull(); });
+    } catch { ch = null; }
+  }
+  void pull();
+  let t = 0;
+  const loop = () => { if (stopped) return; void pull(); t = window.setTimeout(loop, live ? 10000 : 1500); };
+  t = window.setTimeout(loop, 1500);
+  return () => { stopped = true; clearTimeout(t); if (sb && ch) try { sb.removeChannel(ch); } catch { /* ignore */ } };
 }

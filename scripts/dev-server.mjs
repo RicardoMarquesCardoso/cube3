@@ -39,6 +39,12 @@ createServer(async (req, res) => {
     }).map((r) => ({ id: r.id, version: r.version, state: r.state }));
     res.writeHead(200, { ...cors, 'Content-Type': 'application/json' }); return res.end(JSON.stringify(rows));
   }
+  if (url.pathname === '/lives') {
+    const key = (url.searchParams.get('key') || '').replace(/^eq\./, '');
+    const r = store.lives.get(key);
+    const rows = r ? [{ key, game: r.row.game, life: r.row.life, curve: r.row.curve, t0: r.row.t0, version: r.version }] : [];
+    res.writeHead(200, { ...cors, 'Content-Type': 'application/json' }); return res.end(JSON.stringify(rows));
+  }
   if (url.pathname === '/__skew') { skew = Number(url.searchParams.get('ms') || 0); res.writeHead(200); return res.end('ok'); }
   if (url.pathname === '/__telemetry') { res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify(store.telemetry)); }
   const p = join('docs', url.pathname === '/' ? 'index.html' : url.pathname);

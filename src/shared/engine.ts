@@ -3,8 +3,9 @@
 // The server runs `apply` to validate and commit every intention; clients run `advance`
 // on the last committed state to display time-based transitions before they are committed.
 import { DEFAULT_DRAFT as D, Pos, cardsLeft, pickDurationMs, pickIndex, nextPosition, totalPicks, dirLabel } from '../domain/draft';
-import { Match, Round, roundRobin, standings } from '../domain/league';
-import { KoKey, KoMatch, Playoff, reportKo, resolveGame3, finalFrom, playoffRound, playoffAdvance, bracketFor } from '../domain/knockout';
+import { Match, Round, GameRec, Score, roundRobin, standings } from '../domain/league';
+import { BestOf, wins, gameNo, isOver, validManual, sideOf, bothConfirmed } from '../domain/play';
+import { KoKey, KoMatch, Playoff, finalFrom, playoffRound, playoffAdvance, bracketFor } from '../domain/knockout';
 import { tally, resolveRound } from '../domain/vote';
 import { FORMATS, CUBES, formatValidFor, formatName, cutSize, validN, MAX_PLAYERS, MIN_PLAYERS, FormatId } from '../domain/event';
 import { isProfile, isBot, nameOf } from '../domain/profiles';
@@ -49,8 +50,7 @@ export type Action =
   | { type: 'toSeating' } | { type: 'beginDraft' } | { type: 'confirmPick' } | { type: 'retract' }
   | { type: 'matchStart'; id: string } | { type: 'matchReport'; id: string; a: number; b: number }
   | { type: 'matchConfirm'; id: string } | { type: 'matchDispute'; id: string } | { type: 'nextRound' }
-  | { type: 'koStart'; key: KoKey } | { type: 'koReport'; key: KoKey; a: number; b: number }
-  | { type: 'koGame3'; key: KoKey; winner: string } | { type: 'koConfirm'; key: KoKey } | { type: 'koDispute'; key: KoKey }
+  | { type: 'gameEnd'; id: string; loser: string; game?: number } | { type: 'gameUndo'; id: string }
   | { type: 'hostKick'; player: string } | { type: 'hostRelease'; player: string } | { type: 'hostTransfer'; player: string }
   | { type: 'hostForceConfirm'; player: string } | { type: 'hostSetMatch'; id: string; a: number; b: number }
   | { type: 'hostSetKo'; key: KoKey; a?: number; b?: number; winner?: string } | { type: 'hostCancel' }
@@ -58,11 +58,11 @@ export type Action =
 
 export const ACTION_TYPES = [
   'join', 'leave', 'tick', 'whoami', 'startVote', 'castVote', 'toFormatVote', 'toSeating', 'beginDraft', 'confirmPick', 'retract',
-  'matchStart', 'matchReport', 'matchConfirm', 'matchDispute', 'nextRound', 'koStart', 'koReport', 'koGame3', 'koConfirm', 'koDispute',
+  'matchStart', 'matchReport', 'matchConfirm', 'matchDispute', 'nextRound', 'gameEnd', 'gameUndo',
   'hostKick', 'hostRelease', 'hostTransfer', 'hostForceConfirm', 'hostSetMatch', 'hostSetKo', 'hostCancel', 'hostSkipDraft', 'hostAddBot',
 ] as const;
 
-export interface Ctx { now: number; rng: () => number; actor: string | null }
+export interface Ctx { now: number; rng: () => number; actor: string | null; life?: GameLife | null }
 export type Result =
   | { ok: true; state: EventState; secret: Secret; tel: Tel[]; changed: boolean; reply?: unknown }
   | { ok: false; error: string };
@@ -249,13 +249,7 @@ function confirmFor(s: EventState, player: string, ctx: Ctx, tel: Tel[], forced:
   }
 }
 
-// ───────── league & knockout ─────────
-function currentMatch(s: EventState, id: string): Match {
-  const L = s.league; if (!L || s.phase !== 'league') refuse('NOT_IN_LEAGUE');
-  const m = L!.matches.find((x) => x.id === id);
-  if (!m || m.round !== L!.round + 1) refuse('NO_SUCH_MATCH');
-  return m!;
-}
+// ───────── league & knockout: one match model made of games ─────────
 function putMatch(s: EventState, m: Match) { s.league = { ...s.league!, matches: s.league!.matches.map((x) => (x.id === m.id ? m : x)) }; }
 const inMatch = (m: { a: string; b: string }, p: string | null) => p === m.a || p === m.b;
 
@@ -271,7 +265,7 @@ function lockTop(s: EventState, ctx: Ctx, tel: Tel[]) {
     s.ko = { final: null, po: r.po, tb: Object.fromEntries(r.matches.map((m) => [m.key, m])) };
     tel.push({ type: 'league_completed', data: { top: above.join('|'), tiebreak: tied.join('|'), spots: r.po.spots } });
     announce(s, 'SHARED POSITION AT THE CUT. TIEBREAK REQUIRED.', ctx.now);
-    log(s, `TIEBREAK // ${tied.map(nameOf).join(' \u00B7 ')}`);
+    log(s, `TIEBREAK // ${tied.map(nameOf).join(' · ')}`);
     log(s, `${tied.length} SUBJECTS FOR ${r.po.spots} SLOT${r.po.spots > 1 ? 'S' : ''}. THE CUBE HAS PAIRED THEM.`);
     return;
   }
@@ -290,9 +284,9 @@ function koGet(s: EventState, key: KoKey): KoMatch {
   if (!m) refuse('NO_SUCH_MATCH');
   return m!;
 }
-function koPut(s: EventState, m: KoMatch, ctx: Ctx, tel: Tel[], line: string) {
+function koPut(s: EventState, m: KoMatch, ctx: Ctx, tel: Tel[], line: string | null) {
   let ko: KoState = m.key.startsWith('po') ? { ...s.ko!, tb: { ...s.ko!.tb, [m.key]: m } } : { ...s.ko!, [m.key]: m };
-  log(s, line);
+  if (line) log(s, line);
   if (ko.po && !ko.po.done && m.key.startsWith('po')) {
     const r = playoffAdvance(ko.po, ko.tb ?? {}, ctx.rng);
     ko = { ...ko, po: r.po, tb: { ...ko.tb, ...Object.fromEntries(r.newMatches.map((x) => [x.key, x])) }, ...(r.bracket ?? {}) };
@@ -312,26 +306,60 @@ function koPut(s: EventState, m: KoMatch, ctx: Ctx, tel: Tel[], line: string) {
     beep(s, 392, 0.9, 'sine');
   }
 }
-/** Applies a counter-signed (or operator-imposed) knockout outcome. */
-function koApply(s: EventState, m: KoMatch, p: NonNullable<KoMatch['pending']>, ctx: Ctx, tel: Tel[]) {
-  const base: KoMatch = { ...m, pending: undefined, reportedBy: undefined, resumeTo: undefined };
-  if (p.kind === 'score') {
-    const r = reportKo(base, p.a, p.b);
-    if (r.status === 'game3') { koPut(s, r, ctx, tel, 'DEADLOCK 1–1. GAME 3 REQUIRED.'); beep(s, 220, 0.4, 'sawtooth'); return; }
-    koPut(s, r, ctx, tel, `SUBJECT ${nameOf(r.winner === r.a ? r.b : r.a)} — DECOMMISSIONED`);
-  } else {
-    const r = resolveGame3(base, p.winner);
-    koPut(s, r, ctx, tel, `SUDDEN DEATH RESOLVED. ${nameOf(p.winner === r.a ? r.b : r.a)} — DECOMMISSIONED`);
+
+type AnyMatch = Match | KoMatch;
+interface Ref { m: AnyMatch; bestOf: BestOf; id: string; label: string }
+/** Finds a playable match by id: a league id of the current round (r2t1) or a knockout key (sf1, final, po1_1). */
+function findMatch(s: EventState, id: string): Ref {
+  if (typeof id !== 'string') refuse('NO_SUCH_MATCH');
+  if (s.phase === 'league' && s.league) {
+    const L = s.league, m = L.matches.find((x) => x.id === id);
+    if (!m || m.round !== L.round + 1) refuse('NO_SUCH_MATCH');
+    return { m: m!, bestOf: 2, id, label: `T${m!.table}` };
   }
+  if (s.phase === 'ko') {
+    const m = koGet(s, id);
+    return { m, bestOf: 3, id, label: m.key.startsWith('po') ? 'TIEBREAK' : m.key === 'final' ? 'FINAL' : m.key.toUpperCase() };
+  }
+  return refuse('NO_SUCH_MATCH');
 }
+/** Saves a match; a completed knockout match moves the bracket forward. */
+function saveMatch(s: EventState, ref: Ref, m: AnyMatch, ctx: Ctx, tel: Tel[], line: string | null) {
+  if ('key' in m) koPut(s, m as KoMatch, ctx, tel, line);
+  else { putMatch(s, m as Match); if (line) log(s, line); }
+}
+/** Both players confirmed (or the operator imposed it): the result becomes official. */
+function finalize(s: EventState, ref: Ref, m: AnyMatch, score: Score, ctx: Ctx, tel: Tel[], how: string) {
+  const done = { ...m, status: 'completed' as const, score, conf: { a: true, b: true } };
+  if ('key' in m) {
+    const winner = score.a > score.b ? m.a : m.b, loser = winner === m.a ? m.b : m.a;
+    const k: KoMatch = { ...(done as KoMatch), winner, scoreLabel: `${score.a}–${score.b}`, pending: undefined, reportedBy: undefined, resumeTo: undefined };
+    tel.push({ type: 'match_completed', data: { match: m.key, a: score.a, b: score.b, how } });
+    koPut(s, k, ctx, tel, `${ref.label} // ${nameOf(m.a)} ${score.a}–${score.b} ${nameOf(m.b)} — ${how}. SUBJECT ${nameOf(loser)} ${m.key.startsWith('po') ? 'OUT OF THE TIEBREAK' : 'DECOMMISSIONED'}`);
+  } else {
+    tel.push({ type: 'match_completed', data: { match: (m as Match).id, a: score.a, b: score.b, how } });
+    putMatch(s, done as Match);
+    log(s, `${ref.label} // ${nameOf(m.a)} ${score.a}–${score.b} ${nameOf(m.b)} — ${how}`);
+  }
+  beep(s, 523, 0.15, 'triangle');
+}
+/** Life record of the game being closed, passed in by the server (kept in cube3_lives). */
+export interface GameLife { id: string; game: number; life: [number, number]; curve: [number, number, number][] }
 
 // ───────── test bots ─────────
-// Bots vote at once, confirm picks as soon as a pick starts (in advanceMut), counter-sign results
-// reported against them, and play bot-vs-bot matches by themselves (random 2–0 / 1–1 / 0–2).
-function randScore(rng: () => number): [number, number] { const r = rng(); return r < 0.4 ? [2, 0] : r < 0.6 ? [1, 1] : [0, 2]; }
+// Bots vote at once, confirm picks as soon as a pick starts (in advanceMut), confirm results of their
+// matches, and play bot-vs-bot matches by themselves (random games).
+function botGames(m: AnyMatch, bestOf: BestOf, ctx: Ctx): GameRec[] {
+  const g: GameRec[] = [];
+  while (!isOver({ ...m, games: g }, bestOf)) {
+    const w = ctx.rng() < 0.5 ? m.a : m.b;
+    g.push({ n: g.length + 1, winner: w, by: 'manual', startedAt: ctx.now, endedAt: ctx.now });
+  }
+  return g;
+}
 function botsAct(s: EventState, sec: Secret, ctx: Ctx, tel: Tel[]) {
   if (!s.players.some(isBot)) return;
-  for (let guard = 0; guard < 20; guard++) {
+  for (let guard = 0; guard < 30; guard++) {
     let changed = false;
     const v = s.vote;
     if (s.phase === 'vote' && v && v.phase === 'open') {
@@ -345,43 +373,30 @@ function botsAct(s: EventState, sec: Secret, ctx: Ctx, tel: Tel[]) {
       }
       if (changed && s.players.every((x) => s.vote!.cast[x])) resolveVote(s, sec, ctx, tel);
     }
+    const live: Ref[] = [];
     if (s.phase === 'league' && s.league) {
       const L = s.league;
-      for (const m of L.matches.filter((x) => x.round === L.round + 1)) {
-        if (m.status === 'ready' && isBot(m.a) && isBot(m.b)) {
-          const [a, b] = randScore(ctx.rng);
-          putMatch(s, { ...m, status: 'completed', startedAt: ctx.now, reportedAt: ctx.now, score: { a, b }, reportedBy: m.a });
-          tel.push({ type: 'match_confirmed', actor: m.a, data: { match: m.id, a, b, bot: true } });
-          log(s, `T${m.table} // ${nameOf(m.a)} ${a}\u2013${b} ${nameOf(m.b)} \u2014 SIMULATED`);
-          changed = true;
-        } else if (m.status === 'awaiting_confirmation' && m.reportedBy) {
-          const opp = m.reportedBy === m.a ? m.b : m.a;
-          if (isBot(opp)) {
-            putMatch(s, { ...m, status: 'completed' });
-            tel.push({ type: 'match_confirmed', actor: opp, data: { match: m.id, player: opp, bot: true } });
-            log(s, `T${m.table} // ${nameOf(m.a)} ${m.score!.a}\u2013${m.score!.b} ${nameOf(m.b)} \u2014 COUNTER-SIGNED`);
-            changed = true;
-          }
-        }
-      }
+      for (const m of L.matches.filter((x) => x.round === L.round + 1)) live.push({ m, bestOf: 2, id: m.id, label: `T${m.table}` });
     }
     if (s.phase === 'ko' && s.ko) {
-      const all = [...Object.values(s.ko.tb ?? {}), s.ko.sf1, s.ko.sf2, s.ko.final].filter(Boolean) as KoMatch[];
-      for (const m of all) {
-        if (s.phase !== 'ko') break;
-        if (m.status !== 'completed' && m.status !== 'awaiting_confirmation' && isBot(m.a) && isBot(m.b)) {
-          const w = ctx.rng() < 0.5 ? m.a : m.b;
-          tel.push({ type: 'ko_confirmed', actor: w, data: { match: m.key, winner: w, bot: true } });
-          koApply(s, { ...m, status: 'in_progress', startedAt: m.startedAt ?? ctx.now }, { kind: 'score', a: w === m.a ? 2 : 0, b: w === m.b ? 2 : 0 }, ctx, tel);
+      for (const m of [...Object.values(s.ko.tb ?? {}), s.ko.sf1, s.ko.sf2, s.ko.final]) if (m) live.push({ m, bestOf: 3, id: m.key, label: m.key.toUpperCase() });
+    }
+    for (const ref of live) {
+      const m = ref.m;
+      if (m.status === 'completed') continue;
+      if (isBot(m.a) && isBot(m.b) && (m.status === 'ready' || m.status === 'in_progress')) {
+        const games = botGames(m, ref.bestOf, ctx), w = wins({ ...m, games });
+        finalize(s, ref, { ...m, startedAt: m.startedAt ?? ctx.now, games, reportedAt: ctx.now } as AnyMatch, w, ctx, tel, 'SIMULATED');
+        changed = true; break;
+      }
+      if (m.status === 'awaiting_confirmation') {
+        const conf = { ...(m.conf ?? {}) };
+        if (isBot(m.a) && !conf.a) conf.a = true;
+        if (isBot(m.b) && !conf.b) conf.b = true;
+        if (conf.a !== m.conf?.a || conf.b !== m.conf?.b) {
+          if (bothConfirmed(conf)) finalize(s, ref, m, m.score!, ctx, tel, 'CONFIRMED');
+          else saveMatch(s, ref, { ...m, conf } as AnyMatch, ctx, tel, null);
           changed = true; break;
-        }
-        if (m.status === 'awaiting_confirmation' && m.pending && m.reportedBy) {
-          const opp = m.reportedBy === m.a ? m.b : m.a;
-          if (isBot(opp)) {
-            tel.push({ type: 'ko_confirmed', actor: opp, data: { match: m.key, player: opp, bot: true, ...m.pending } });
-            koApply(s, m, m.pending, ctx, tel);
-            changed = true; break;
-          }
         }
       }
     }
@@ -522,43 +537,94 @@ export function apply(state: EventState, secret: Secret, action: Action, ctx: Ct
         break;
       }
       case 'matchStart': {
-        const p = need(); const m = currentMatch(s, action.id);
+        const p = need(); const ref = findMatch(s, action.id), m = ref.m;
         if (!inMatch(m, p) && p !== s.host) refuse('NOT_YOUR_MATCH');
         if (m.status !== 'ready') refuse('MATCH_NOT_READY');
-        putMatch(s, { ...m, status: 'in_progress', startedAt: ctx.now });
-        tel.push({ type: 'match_started', data: { match: m.id, player: p } });
-        log(s, `T${m.table} // ${nameOf(m.a)} VS ${nameOf(m.b)} — MATCH CLOCK RUNNING`);
+        saveMatch(s, ref, { ...m, status: 'in_progress', startedAt: ctx.now, games: [], gameStartedAt: ctx.now, conf: {} } as AnyMatch, ctx, tel,
+          `${ref.label} // ${nameOf(m.a)} VS ${nameOf(m.b)} — GAME 1 RUNNING`);
+        tel.push({ type: 'match_started', data: { match: ref.id, player: p } });
+        tel.push({ type: 'game_started', data: { match: ref.id, game: 1 } });
         beep(s, 494, 0.15, 'triangle');
         break;
       }
+      case 'gameEnd': {
+        // either player (or the operator) closes the current game naming who lost it.
+        const p = need(); const ref = findMatch(s, action.id), m = ref.m;
+        if (!inMatch(m, p) && p !== s.host) refuse('NOT_YOUR_MATCH');
+        if (m.status !== 'in_progress') refuse('MATCH_NOT_RUNNING');
+        if (!inMatch(m, action.loser)) refuse('INVALID_PLAYER');
+        const n = gameNo(m);
+        if (action.game !== undefined && action.game !== n) refuse('STALE_GAME');
+        const winner = action.loser === m.a ? m.b : m.a;
+        const gl = ctx.life && ctx.life.id === ref.id && ctx.life.game === n ? ctx.life : null;
+        const lossSide = action.loser === m.a ? 0 : 1;
+        const by: GameRec['by'] = gl && gl.life[lossSide] <= 0 ? 'life' : 'concede';
+        const rec: GameRec = { n, winner, by, startedAt: m.gameStartedAt ?? m.startedAt ?? ctx.now, endedAt: ctx.now, ...(gl ? { life: gl.life, curve: gl.curve } : {}) };
+        const games = [...(m.games ?? []), rec];
+        const next = { ...m, games, manual: false } as AnyMatch;
+        const w = wins(next);
+        tel.push({ type: 'game_ended', data: { match: ref.id, game: n, winner, by, lifeA: gl?.life[0] ?? null, lifeB: gl?.life[1] ?? null, ms: rec.endedAt - rec.startedAt, player: p } });
+        if (isOver(next, ref.bestOf)) {
+          saveMatch(s, ref, { ...next, status: 'awaiting_confirmation', score: w, reportedAt: ctx.now, reportedBy: p, conf: {} } as AnyMatch, ctx, tel,
+            `${ref.label} // GAME ${n} → ${nameOf(winner)} · FINAL ${w.a}–${w.b} — AWAITING BOTH CONFIRMATIONS`);
+          tel.push({ type: 'match_reported', data: { match: ref.id, a: w.a, b: w.b, player: p, by: 'games' } });
+        } else {
+          saveMatch(s, ref, { ...next, gameStartedAt: ctx.now } as AnyMatch, ctx, tel,
+            `${ref.label} // GAME ${n} → ${nameOf(winner)}${by === 'concede' ? ' (CONCEDED)' : ''} · ${w.a}–${w.b}${n === 2 && ref.bestOf === 3 ? ' · GAME 3 // SUDDEN DEATH' : ''}`);
+          tel.push({ type: 'game_started', data: { match: ref.id, game: n + 1 } });
+        }
+        beep(s, by === 'life' ? 300 : 440, 0.25, 'sawtooth');
+        break;
+      }
+      case 'gameUndo': {
+        const p = need(); const ref = findMatch(s, action.id), m = ref.m;
+        if (!inMatch(m, p) && p !== s.host) refuse('NOT_YOUR_MATCH');
+        if (m.status !== 'in_progress' && m.status !== 'awaiting_confirmation') refuse('MATCH_NOT_RUNNING');
+        const games = m.games ?? [];
+        if (!games.length) refuse('NO_GAME_TO_UNDO');
+        const last = games[games.length - 1];
+        saveMatch(s, ref, { ...m, status: 'in_progress', games: games.slice(0, -1), score: undefined, conf: {}, reportedBy: undefined, gameStartedAt: last.startedAt, manual: false } as AnyMatch, ctx, tel,
+          `${ref.label} // GAME ${last.n} UNDONE — PLAY CONTINUES`);
+        tel.push({ type: 'game_undone', data: { match: ref.id, game: last.n, player: p } });
+        beep(s, 200, 0.3, 'sawtooth');
+        break;
+      }
       case 'matchReport': {
-        const p = need(); const m = currentMatch(s, action.id);
+        // manual fallback: the final score typed in, the reporter's confirmation included
+        const p = need(); const ref = findMatch(s, action.id), m = ref.m;
         if (!inMatch(m, p)) refuse('NOT_YOUR_MATCH');
         if (m.status !== 'in_progress') refuse('MATCH_NOT_RUNNING');
-        if (!validScore(action.a, action.b)) refuse('INVALID_SCORE');
-        putMatch(s, { ...m, status: 'awaiting_confirmation', score: { a: action.a, b: action.b }, reportedAt: ctx.now, reportedBy: p });
-        tel.push({ type: 'match_reported', data: { match: m.id, a: action.a, b: action.b, player: p } });
-        log(s, `T${m.table} // OUTCOME LOGGED ${action.a}–${action.b} — AWAITING COUNTER-SIGNATURE`);
+        if (!validManual(action.a, action.b, ref.bestOf)) refuse('INVALID_SCORE');
+        const side = sideOf(m, p)!;
+        saveMatch(s, ref, { ...m, status: 'awaiting_confirmation', score: { a: action.a, b: action.b }, manual: true, reportedAt: ctx.now, reportedBy: p, conf: { [side]: true } } as AnyMatch, ctx, tel,
+          `${ref.label} // OUTCOME LOGGED ${action.a}–${action.b} — AWAITING ${nameOf(side === 'a' ? m.b : m.a)}`);
+        tel.push({ type: 'match_reported', data: { match: ref.id, a: action.a, b: action.b, player: p, by: 'manual' } });
         beep(s, 660, 0.1, 'sine');
         break;
       }
       case 'matchConfirm': {
-        const p = need(); const m = currentMatch(s, action.id);
-        if (m.status !== 'awaiting_confirmation') refuse('NOTHING_TO_CONFIRM');
-        if (!inMatch(m, p) || p === m.reportedBy) refuse('OPPONENT_MUST_CONFIRM');
-        putMatch(s, { ...m, status: 'completed' });
-        tel.push({ type: 'match_confirmed', data: { match: m.id, player: p } });
-        log(s, `T${m.table} // ${nameOf(m.a)} ${m.score!.a}–${m.score!.b} ${nameOf(m.b)} — COUNTER-SIGNED`);
-        beep(s, 523, 0.15, 'triangle');
+        const p = need(); const ref = findMatch(s, action.id), m = ref.m;
+        if (m.status !== 'awaiting_confirmation' || !m.score) refuse('NOTHING_TO_CONFIRM');
+        const side = sideOf(m, p);
+        if (!side) refuse('NOT_YOUR_MATCH');
+        if (m.conf?.[side!]) refuse('ALREADY_CONFIRMED');
+        const conf = { ...(m.conf ?? {}), [side!]: true };
+        tel.push({ type: 'match_confirmed', data: { match: ref.id, player: p } });
+        if (bothConfirmed(conf)) finalize(s, ref, { ...m, conf } as AnyMatch, m.score!, ctx, tel, 'CONFIRMED BY BOTH');
+        else { saveMatch(s, ref, { ...m, conf } as AnyMatch, ctx, tel, `${ref.label} // ${nameOf(p)} CONFIRMED ${m.score!.a}–${m.score!.b}`); beep(s, 660, 0.1, 'sine'); }
         break;
       }
       case 'matchDispute': {
-        const p = need(); const m = currentMatch(s, action.id);
+        // a player disagrees with the final result: back to play (the last game reopens, or the typed score is cleared)
+        const p = need(); const ref = findMatch(s, action.id), m = ref.m;
         if (m.status !== 'awaiting_confirmation') refuse('NOTHING_TO_CONFIRM');
         if (!inMatch(m, p)) refuse('NOT_YOUR_MATCH');
-        putMatch(s, { ...m, status: 'in_progress', score: undefined, reportedAt: undefined, reportedBy: undefined });
-        tel.push({ type: 'match_disputed', data: { match: m.id, player: p } });
-        log(s, `T${m.table} // OUTCOME ${p === m.reportedBy ? 'WITHDRAWN' : 'DISPUTED'} — REPORT AGAIN`);
+        const games = m.games ?? [];
+        const reopen = !m.manual && games.length ? games.slice(0, -1) : games;
+        const last = !m.manual && games.length ? games[games.length - 1] : null;
+        saveMatch(s, ref, { ...m, status: 'in_progress', score: undefined, conf: {}, manual: false, reportedBy: undefined, games: reopen, gameStartedAt: last ? last.startedAt : m.gameStartedAt } as AnyMatch, ctx, tel,
+          `${ref.label} // OUTCOME DISPUTED BY ${nameOf(p)} — ${last ? `GAME ${last.n} REOPENED` : 'REPORT AGAIN'}`);
+        tel.push({ type: 'match_disputed', data: { match: ref.id, player: p } });
         beep(s, 200, 0.3, 'sawtooth');
         break;
       }
@@ -574,53 +640,6 @@ export function apply(state: EventState, secret: Secret, action: Action, ctx: Ct
         beep(s, 494, 0.15, 'triangle');
         break;
       }
-      case 'koStart': {
-        const p = need(); const m = koGet(s, action.key);
-        if (!inMatch(m, p) && p !== s.host) refuse('NOT_YOUR_MATCH');
-        if (m.status !== 'ready') refuse('MATCH_NOT_READY');
-        koPut(s, { ...m, status: 'in_progress', startedAt: ctx.now }, ctx, tel, `${nameOf(m.a)} VS ${nameOf(m.b)} — MATCH CLOCK RUNNING.`);
-        tel.push({ type: 'ko_started', data: { match: m.key, player: p } });
-        beep(s, 494, 0.15, 'triangle');
-        break;
-      }
-      case 'koReport': case 'koGame3': {
-        const p = need(); const m = koGet(s, action.key);
-        if (!inMatch(m, p)) refuse('NOT_YOUR_MATCH');
-        let pending: NonNullable<KoMatch['pending']>;
-        if (action.type === 'koReport') {
-          if (m.status !== 'in_progress') refuse('MATCH_NOT_RUNNING');
-          if (!validScore(action.a, action.b)) refuse('INVALID_SCORE');
-          pending = { kind: 'score', a: action.a, b: action.b };
-        } else {
-          if (m.status !== 'game3') refuse('NO_GAME_3');
-          if (!inMatch(m, action.winner)) refuse('INVALID_WINNER');
-          pending = { kind: 'g3', winner: action.winner };
-        }
-        koPut(s, { ...m, status: 'awaiting_confirmation', pending, reportedBy: p, resumeTo: m.status as 'in_progress' | 'game3' }, ctx, tel,
-          pending.kind === 'score' ? `OUTCOME LOGGED ${pending.a}–${pending.b} — AWAITING COUNTER-SIGNATURE` : `GAME 3: ${nameOf(pending.winner)} CLAIMS VICTORY — AWAITING COUNTER-SIGNATURE`);
-        tel.push({ type: 'ko_reported', data: { match: m.key, player: p, ...pending } });
-        beep(s, 660, 0.1, 'sine');
-        break;
-      }
-      case 'koConfirm': {
-        const p = need(); const m = koGet(s, action.key);
-        if (m.status !== 'awaiting_confirmation' || !m.pending) refuse('NOTHING_TO_CONFIRM');
-        if (!inMatch(m, p) || p === m.reportedBy) refuse('OPPONENT_MUST_CONFIRM');
-        tel.push({ type: 'ko_confirmed', data: { match: m.key, player: p, ...m.pending } });
-        koApply(s, m, m.pending!, ctx, tel);
-        break;
-      }
-      case 'koDispute': {
-        const p = need(); const m = koGet(s, action.key);
-        if (m.status !== 'awaiting_confirmation') refuse('NOTHING_TO_CONFIRM');
-        if (!inMatch(m, p)) refuse('NOT_YOUR_MATCH');
-        koPut(s, { ...m, status: m.resumeTo ?? 'in_progress', pending: undefined, reportedBy: undefined, resumeTo: undefined }, ctx, tel,
-          `OUTCOME ${p === m.reportedBy ? 'WITHDRAWN' : 'DISPUTED'} — REPORT AGAIN`);
-        tel.push({ type: 'ko_disputed', data: { match: m.key, player: p } });
-        beep(s, 200, 0.3, 'sawtooth');
-        break;
-      }
-      // ───── operator powers ─────
       case 'hostKick': {
         host(); phase('lobby');
         const t = action.player;
@@ -669,17 +688,17 @@ export function apply(state: EventState, secret: Secret, action: Action, ctx: Ct
       case 'hostSetKo': {
         host(); const m = koGet(s, action.key);
         if (m.status === 'completed') refuse('ALREADY_RESOLVED');
-        let pending: NonNullable<KoMatch['pending']>;
+        let score: Score;
         if (action.winner !== undefined) {
           if (!inMatch(m, action.winner)) refuse('INVALID_WINNER');
-          pending = (m.status === 'game3' || m.resumeTo === 'game3') ? { kind: 'g3', winner: action.winner } : { kind: 'score', a: action.winner === m.a ? 2 : 0, b: action.winner === m.b ? 2 : 0 };
+          const w = wins(m);
+          score = action.winner === m.a ? { a: 2, b: Math.min(1, w.b) } : { a: Math.min(1, w.a), b: 2 };
         } else {
-          if (!validScore(action.a ?? -1, action.b ?? -1)) refuse('INVALID_SCORE');
-          pending = { kind: 'score', a: action.a!, b: action.b! };
+          if (!validManual(action.a ?? -1, action.b ?? -1, 3)) refuse('INVALID_SCORE');
+          score = { a: action.a!, b: action.b! };
         }
-        tel.push({ type: 'ko_corrected', data: { match: m.key, ...pending } });
-        log(s, 'OPERATOR OVERRIDE — ELIMINATION OUTCOME IMPOSED');
-        koApply(s, { ...m, status: m.status === 'awaiting_confirmation' ? (m.resumeTo ?? 'in_progress') : m.status }, pending, ctx, tel);
+        tel.push({ type: 'ko_corrected', data: { match: m.key, a: score.a, b: score.b } });
+        finalize(s, { m, bestOf: 3, id: m.key, label: m.key.toUpperCase() }, { ...m, reportedAt: m.reportedAt ?? ctx.now }, score, ctx, tel, 'OPERATOR OVERRIDE');
         break;
       }
       case 'hostSkipDraft': {

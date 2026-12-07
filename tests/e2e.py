@@ -1,7 +1,7 @@
 """End-to-end: 4 independent browsers play a full CUBE³ event through the real UI against the local dev server.
 Long stretches (most draft picks, most league rounds) are driven through the same /act endpoint with each
 browser's own device token, so the UI must follow them via polling. Screenshots go to .shots/."""
-import json, os, sys, time
+import json, os, re, sys, time
 from playwright.sync_api import sync_playwright
 
 BASE = 'http://localhost:8787'
@@ -118,25 +118,42 @@ with sync_playwright() as pw:
     for p in pages: wait_text(p, 'ROUND 1/3', 25000); skip_overlay(p)
     shot(pages[0], '10-league')
 
-    # league round 1 through the UI
+    # league round 1 through the match console
     s = state(host); by = {p.who: p for p in pages}
+    def top(p, label): p.locator('.lc-half.flip').get_by_role('button', name=label).click()
+    def bottom(p, label): p.locator('.lc-half:not(.flip)').get_by_role('button', name=label).click()
+    def bottom_life(p): return p.locator('.lc-half:not(.flip) .lc-total').inner_text().split('\n')[0].strip()
+    def confirm(p):
+        scope = p.locator('.lc') if p.locator('.lc').count() else p.locator('main')
+        scope.get_by_role('button', name=re.compile(r'^Confirm \d')).first.click()
     for m in s['league']['matches']:
         a, b = by[m['a']], by[m['b']]
-        a.locator('.panel.hot').get_by_role('button', name='Start match').click()
-        wait_text(b, 'MATCH CLOCK RUNNING')
-        a.locator('.panel.hot').get_by_role('button', name='Life counter').click()
-        a.get_by_role('button', name='Minus 5').last.click(); a.get_by_role('button', name='Minus 5').last.click(); a.get_by_role('button', name='Minus 1').last.click()
-        a.wait_for_timeout(400)
-        if m['table'] == 1: shot(a, '11-life-counter')
-        a.get_by_role('button', name='Close life counter').click()
-        a.locator('.panel.hot').get_by_role('button', name='2–0').click()
-        wait_text(b, 'CONFIRM OUTCOME')
-        if m['table'] == 1: shot(b, '12-confirm')
-        b.get_by_role('button', name='Dispute').click() if m['table'] == 1 else b.get_by_role('button', name='Confirm').first.click()
+        a.locator('.panel.hot').get_by_role('button', name='Start match').click()   # opens the console
+        wait_text(b, 'GAME 1')
+        top(a, 'Minus 5'); top(a, 'Minus 5')
+        b.locator('.panel.hot').get_by_role('button', name=re.compile('Open match console')).click()
+        for _ in range(40):
+            if bottom_life(b) == '10': break
+            b.wait_for_timeout(250)
+        assert bottom_life(b) == '10', f'life not synced: {bottom_life(b)}'
+        if m['table'] == 1: shot(b, '11-console-synced')
+        top(a, 'Minus 5'); top(a, 'Minus 5')
+        wait_text(a, 'END GAME 1?')
+        if m['table'] == 1: shot(a, '11b-end-game-prompt')
+        a.locator('.lc-prompt').get_by_role('button', name='End game').click()
+        wait_text(b, 'GAME 2 · 0–1')   # b sees it from b's side
+        bottom(b, 'CONCEDE GAME'); bottom(b, re.compile('TAP AGAIN'))  # b concedes game 2 → 2–0
+        wait_text(a, 'MATCH OVER')
         if m['table'] == 1:
-            wait_text(a, 'MATCH CLOCK RUNNING')
-            b.locator('.panel.hot').get_by_role('button', name='1–1').click()
-            wait_text(a, 'CONFIRM OUTCOME'); a.get_by_role('button', name='Confirm').first.click()
+            shot(a, '12-match-over')
+            b.locator('.lc').get_by_role('button', name='Reopen game').click()      # disagrees: game 2 back in play
+            wait_text(a, 'GAME 2 · 1–0')
+            bottom(a, 'CONCEDE GAME'); bottom(a, re.compile('TAP AGAIN'))  # this time a concedes: b wins game 2 → 1–1 draw
+            wait_text(b, 'LEAGUE MATCH · 1–1 IS A DRAW')
+        confirm(a); wait_text(b, '✓ ' + m['a'].upper())
+        confirm(b); wait_text(a, 'RESULT LOGGED')
+        if m['table'] == 1: shot(a, '13-confirmed')
+        a.locator('.lc-over').get_by_role('button', name='Close').click(); b.locator('.lc-over').get_by_role('button', name='Close').click()
     for p in pages: wait_text(p, 'Advance to round 2')
     shot(pages[1], '13-round-done')
     pages[1].get_by_role('button', name='Advance to round 2').click()
@@ -154,14 +171,20 @@ with sync_playwright() as pw:
     s = state(host); f = s['ko']['final']; fa, fb = by[f['a']], by[f['b']]
     shot(fa, '14-final')
     fa.locator('.panel.ko').get_by_role('button', name='Start match').click()
-    wait_text(fb, 'IN PROGRESS')
-    fb.locator('.panel.ko').get_by_role('button', name='1–1').click()
-    wait_text(fa, 'CLAIMED'); shot(fa, '15-ko-confirm')
-    fa.locator('.panel.ko').get_by_role('button', name='Confirm').click()
-    wait_text(fb, 'GAME 3 // SUDDEN DEATH')
-    fb.locator('.panel.ko').get_by_role('button', name=f"{f['b'].upper()} wins").click()
-    wait_text(fa, 'CLAIMED')
-    fa.locator('.panel.ko').get_by_role('button', name='Confirm').click()
+    wait_text(fb, 'GAME 1')
+    top(fa, 'CONCEDE GAME'); top(fa, re.compile('TAP AGAIN'))            # G1 → fa
+    wait_text(fb, 'GAME 2')
+    fb.locator('.panel.ko').get_by_role('button', name=re.compile('Open match console')).click()
+    top(fb, 'CONCEDE GAME'); top(fb, re.compile('TAP AGAIN'))            # G2 → fb (fa concedes on fb's phone)
+    wait_text(fa, 'GAME 3 · 1–1')
+    shot(fa, '15-game3')
+    top(fa, 'Minus 5'); top(fa, 'Minus 5'); top(fa, 'Minus 5'); top(fa, 'Minus 5')
+    fa.locator('.lc-prompt').get_by_role('button', name='End game').click()  # G3 → fa, 2–1
+    wait_text(fb, 'MATCH OVER')
+    confirm(fb); wait_text(fa, '✓ ' + f['b'].upper()); shot(fa, '15b-ko-confirm')
+    g3 = state(host)['ko']['final']['games'][2]
+    assert g3['by'] == 'life' and 0 in g3['life'], f'game 3 should be recorded by life: {g3}'
+    confirm(fa)
     for p in pages: wait_text(p, 'THE CUBE HAS CHOSEN ITS CHAMPION', 20000)
     time.sleep(3); skip_overlay(pages[2])
     shot(pages[2], '16-champion')

@@ -1,5 +1,7 @@
 // Server side of CUBE³: authoritative, platform-neutral (runs in Deno on Supabase and in Node tests).
-import { apply, createEvent, isActivePhase, Action, ACTION_TYPES, EventState, Secret, Tel, STALE_MS } from '../src/shared/engine';
+import { apply, createEvent, isActivePhase, Action, ACTION_TYPES, EventState, Secret, Tel, STALE_MS, GameLife } from '../src/shared/engine';
+import { LifeRow, LifeOp, applyLifeOps, freshLife } from '../src/domain/life';
+import { gameNo, Playable } from '../src/domain/play';
 import { isProfile } from '../src/domain/profiles';
 
 export interface Row { id: string; version: number; state: EventState; secret: Secret; updatedAt: number }
@@ -10,15 +12,20 @@ export interface Store {
   create(id: string, code: string, state: EventState, secret: Secret, tel: Tel[], now: number): Promise<boolean>;
   /** new version, or null if `version` is no longer current (someone committed first). */
   commit(id: string, version: number, state: EventState, secret: Secret, active: boolean, tel: Tel[], now: number): Promise<number | null>;
+  /** live life totals of one match (row key = eventId:matchId) */
+  loadLife(eventId: string, matchId: string): Promise<{ row: LifeRow; version: number } | null>;
+  /** writes if `version` is current (0 = create); false on conflict */
+  saveLife(eventId: string, matchId: string, row: LifeRow, version: number): Promise<boolean>;
 }
 export interface Env { now(): number; rng(): number; sha256(s: string): Promise<string>; sleep(ms: number): Promise<void> }
 
 type Req =
   | { op: 'ping' }
   | { op: 'enter'; player: string; token: string }
-  | { op: 'act'; eventId: string; token: string; action: Action };
+  | { op: 'act'; eventId: string; token: string; action: Action }
+  | { op: 'life'; eventId: string; token: string; id: string; game: number; ops: LifeOp[] };
 export type Resp =
-  | { ok: true; serverNow: number; eventId?: string; version?: number; state?: EventState; me?: string | null; reply?: unknown }
+  | { ok: true; serverNow: number; eventId?: string; version?: number; state?: EventState; me?: string | null; reply?: unknown; life?: LifeRow; lifeVersion?: number }
   | { ok: false; serverNow: number; error: string; eventId?: string; version?: number; state?: EventState };
 
 const ID = /^[a-z0-9-]{4,40}$/;
@@ -75,7 +82,12 @@ export async function handle(raw: unknown, store: Store, env: Env): Promise<Resp
       const row = await store.load(req.eventId);
       if (!row) return fail('NO_SUCH_EVENT');
       const actor = actorOf(row.secret, tokenHash);
-      const r = apply(row.state, row.secret, a, { now, rng: env.rng, actor });
+      let life: GameLife | null = null;
+      if (a.type === 'gameEnd' && typeof a.id === 'string' && MATCH_ID.test(a.id)) {
+        const l = await store.loadLife(row.id, a.id);
+        if (l) life = { id: a.id, game: l.row.game, life: l.row.life, curve: l.row.curve };
+      }
+      const r = apply(row.state, row.secret, a, { now, rng: env.rng, actor, life });
       if (!r.ok) return fail(r.error, { eventId: row.id, version: row.version, state: row.state });
       if (!r.changed) return { ok: true, serverNow: now, eventId: row.id, version: row.version, state: r.state, me: actor, reply: r.reply };
       const v = await store.commit(row.id, row.version, r.state, r.secret, isActivePhase(r.state.phase), r.tel, now);
@@ -84,13 +96,55 @@ export async function handle(raw: unknown, store: Store, env: Env): Promise<Resp
     }
     return fail('BUSY_RETRY');
   }
+  if (req.op === 'life') {
+    // live life totals: validated against the event (a running match of yours, its current game), stored apart
+    if (typeof req.eventId !== 'string' || !ID.test(req.eventId)) return fail('BAD_EVENT');
+    if (typeof req.token !== 'string' || !TOKEN.test(req.token)) return fail('BAD_TOKEN');
+    if (typeof req.id !== 'string' || !MATCH_ID.test(req.id) || !Number.isInteger(req.game)) return fail('BAD_REQUEST');
+    if (!Array.isArray(req.ops) || req.ops.length > 60) return fail('BAD_REQUEST');
+    const tokenHash = await env.sha256(req.token);
+    const ev = await store.load(req.eventId);
+    if (!ev) return fail('NO_SUCH_EVENT');
+    const actor = actorOf(ev.secret, tokenHash);
+    const m = findLive(ev.state, req.id);
+    if (!m) return fail('MATCH_NOT_RUNNING');
+    if (!actor || (actor !== m.a && actor !== m.b && actor !== ev.state.host)) return fail('NOT_YOUR_MATCH');
+    const game = gameNo(m);
+    if (req.game !== game) return fail('STALE_GAME', { life: undefined } as Partial<Resp>);
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const now = env.now();
+      const cur = await store.loadLife(req.eventId, req.id);
+      const base = cur && cur.row.game === game ? cur.row : freshLife(game, m.gameStartedAt ?? now);
+      const next = applyLifeOps(base, req.ops, now);
+      if (cur && cur.row === next) return { ok: true, serverNow: now, life: next, lifeVersion: cur.version };
+      if (await store.saveLife(req.eventId, req.id, next, cur?.version ?? 0)) return { ok: true, serverNow: now, life: next, lifeVersion: (cur?.version ?? 0) + 1 };
+      await env.sleep(20 + env.rng() * 60);
+    }
+    return fail('BUSY_RETRY');
+  }
   return fail('BAD_REQUEST');
+}
+
+const MATCH_ID = /^(r\d{1,2}t\d{1,2}|sf1|sf2|final|po\d{1,2}_\d{1,2})$/;
+/** the running match with this id (current league round or knockout), or null */
+function findLive(s: EventState, id: string): Playable | null {
+  let m: (Playable & { round?: number }) | null | undefined = null;
+  if (s.phase === 'league' && s.league) { const x = s.league.matches.find((y) => y.id === id); m = x && x.round === s.league.round + 1 ? x : null; }
+  else if (s.phase === 'ko' && s.ko) m = id.startsWith('po') ? s.ko.tb?.[id] : (s.ko as unknown as Record<string, typeof m>)[id];
+  return m && m.status === 'in_progress' ? (m as never) : null;
 }
 
 /** In-memory store with the same semantics as the Postgres functions (tests and local preview). */
 export class MemoryStore implements Store {
   rows = new Map<string, Row & { active: boolean }>();
   telemetry: (Tel & { eventId: string; at: number })[] = [];
+  lives = new Map<string, { row: LifeRow; version: number }>();
+  async loadLife(e: string, m: string) { const r = this.lives.get(`${e}:${m}`); return r ? clone(r) : null; }
+  async saveLife(e: string, m: string, row: LifeRow, version: number) {
+    const k = `${e}:${m}`, cur = this.lives.get(k);
+    if ((cur?.version ?? 0) !== version) return false;
+    this.lives.set(k, { row: clone(row), version: version + 1 }); return true;
+  }
   async active() { for (const r of this.rows.values()) if (r.active) return clone(r); return null; }
   async load(id: string) { const r = this.rows.get(id); return r ? clone(r) : null; }
   async create(id: string, _code: string, state: EventState, secret: Secret, tel: Tel[], now: number) {

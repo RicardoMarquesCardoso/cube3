@@ -1,8 +1,17 @@
 export type MatchStatus = 'ready' | 'in_progress' | 'awaiting_confirmation' | 'completed';
 export interface Score { a: number; b: number }
+/** One game inside a match. `by`: life reached 0, a concession, or a manual/simulated result. */
+export interface GameRec {
+  n: number; winner: string; by: 'life' | 'concede' | 'manual'; startedAt: number; endedAt: number;
+  /** final life totals [a, b] and the life curve [secondsFromStart, a, b] when the synced counter was used */
+  life?: [number, number]; curve?: [number, number, number][];
+}
+/** Who has confirmed the final result (both players must). */
+export interface Confirm { a?: boolean; b?: boolean }
 export interface Match {
   id: string; round: number; table: number; a: string; b: string;
   status: MatchStatus; score?: Score; startedAt?: number; reportedAt?: number; reportedBy?: string;
+  games?: GameRec[]; gameStartedAt?: number; conf?: Confirm; manual?: boolean;
 }
 export interface Round { pairs: [string, string][]; bye: string | null }
 

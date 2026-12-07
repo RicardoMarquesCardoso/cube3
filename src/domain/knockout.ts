@@ -1,3 +1,4 @@
+import type { GameRec, Confirm, Score } from './league';
 export type KoStatus = 'ready' | 'in_progress' | 'awaiting_confirmation' | 'game3' | 'completed';
 /** 'sf1' | 'sf2' | 'final' | tiebreak matches 'po{round}_{n}' */
 export type KoKey = string;
@@ -8,6 +9,7 @@ export interface KoMatch {
   winner?: string; scoreLabel?: string; startedAt?: number;
   pending?: KoPending; reportedBy?: string; resumeTo?: 'in_progress' | 'game3';
   /** tiebreak round, for playoff matches */ po?: number;
+  games?: GameRec[]; gameStartedAt?: number; conf?: Confirm; manual?: boolean; score?: Score; reportedAt?: number;
 }
 
 // ───────── tiebreak playoff (decided 06/12) ─────────

@@ -7,13 +7,14 @@ import { advanceOdds, oddsLabel } from '../domain/odds';
 import { KoMatch } from '../domain/knockout';
 import { FORMATS, CUBES, describeFormat, formatName, cutSize, MIN_PLAYERS, MAX_PLAYERS, CARDS_PER_PLAYER, FormatId } from '../domain/event';
 import { HeroCube, photoOf } from './Fx';
+import { MatchOutcome, ManualScore, ConsoleMatch } from './LifeCounter';
 
 const N2 = (n: number) => String(n).padStart(2, '0');
 const HOLD_MS = 700;
 
 export interface Ctx {
   s: EventState; me: string | null; now: number; busy: boolean; myVote: string | null;
-  act: (a: Action) => void; openCounter: (key: string, bottom: string, top: string) => void;
+  act: (a: Action) => void; openCounter: (id: string) => void;
 }
 
 export function Avatar({ id, on, size, className = '' }: { id: string | null | undefined; on?: boolean; size?: number; className?: string }) {
@@ -299,41 +300,44 @@ export function Draft({ s, me, now, act, busy }: Ctx) {
 }
 
 // ───────── league ─────────
-const STATUS: Record<string, string> = { ready: 'AWAITING START', in_progress: 'MATCH CLOCK RUNNING', awaiting_confirmation: 'AWAITING COUNTER-SIGNATURE', completed: 'OUTCOME LOGGED' };
+const STATUS: Record<string, string> = { ready: 'AWAITING START', in_progress: 'MATCH CLOCK RUNNING', awaiting_confirmation: 'AWAITING BOTH CONFIRMATIONS', completed: 'OUTCOME LOGGED' };
 const clock = (ms: number) => { const m = Math.max(0, Math.floor(ms / 60000)); return `${Math.floor(m / 60)}:${N2(m % 60)}`; };
+const gameWins = (m: ConsoleMatch) => ({ a: (m.games ?? []).filter((g) => g.winner === m.a).length, b: (m.games ?? []).filter((g) => g.winner === m.b).length });
+/** Controls shared by league and knockout matches for the two players in it. */
+function MatchControls({ m, me, busy, act, openCounter, bestOf }: { m: ConsoleMatch; bestOf: 2 | 3 } & Pick<Ctx, 'me' | 'act' | 'busy' | 'openCounter'>) {
+  const inIt = me === m.a || me === m.b;
+  if (!inIt) return null;
+  if (m.status === 'ready') return <button className="btn solid" disabled={busy} onClick={() => { act({ type: 'matchStart', id: m.id }); openCounter(m.id); }}>Start match</button>;
+  if (m.status === 'in_progress') {
+    const n = (m.games?.length ?? 0) + 1;
+    return (
+      <div className="col" style={{ gap: 8 }}>
+        <button className="btn solid lifebtn" onClick={() => openCounter(m.id)}>Open match console · game {n}</button>
+        <ManualScore m={m} me={me} bestOf={bestOf} busy={busy} act={act} />
+      </div>
+    );
+  }
+  if (m.status === 'awaiting_confirmation') return <MatchOutcome m={m} me={me} busy={busy} act={act} bestOf={bestOf} />;
+  return null;
+}
 function MatchCard({ m, me, now, act, busy, openCounter }: { m: Match } & Pick<Ctx, 'me' | 'now' | 'act' | 'busy' | 'openCounter'>) {
   const meA = m.a === me, opp = meA ? m.b : m.a;
-  const score = m.score ? (meA ? `${m.score.a}–${m.score.b}` : `${m.score.b}–${m.score.a}`) : 'VS';
-  const report = (mine: number, theirs: number) => act({ type: 'matchReport', id: m.id, a: meA ? mine : theirs, b: meA ? theirs : mine });
-  const mineReport = m.reportedBy === me;
+  const w = m.score ?? (m.status === 'in_progress' ? gameWins(m) : null);
+  const score = w ? (meA ? `${w.a}–${w.b}` : `${w.b}–${w.a}`) : 'VS';
+  const mine = meA ? 'a' : 'b';
+  const lab = m.status === 'awaiting_confirmation' && !m.conf?.[mine] ? 'CONFIRM OUTCOME' : m.status === 'in_progress' ? `GAME ${(m.games?.length ?? 0) + 1}` : STATUS[m.status];
   return (
     <div className="panel hot col" style={{ gap: 10, padding: 14 }}>
       <div className="mono row" style={{ fontSize: 10, color: 'var(--mute)', letterSpacing: '.14em' }}>
         <span>YOUR MATCH // T{m.table}</span>
-        <span className="acc">{m.status === 'awaiting_confirmation' && !mineReport ? 'CONFIRM OUTCOME' : STATUS[m.status]}{m.status === 'in_progress' && m.startedAt ? ` · ${clock(now - m.startedAt)}` : ''}</span>
+        <span className="acc">{lab}{m.status === 'in_progress' && m.startedAt ? ` · ${clock(now - m.startedAt)}` : ''}</span>
       </div>
       <div className="vs">
         <div className="who"><Avatar id={me} on size={64} />{nameOf(me)}</div>
         <span className="mono score">{score}</span>
         <div className="who"><Avatar id={opp} size={64} />{nameOf(opp)}</div>
       </div>
-      {m.status === 'ready' && <button className="btn solid" disabled={busy} onClick={() => act({ type: 'matchStart', id: m.id })}>Start match</button>}
-      {m.status === 'in_progress' && <button className="btn ghost lifebtn" onClick={() => openCounter(m.id, me!, opp)}>Life counter</button>}
-      {m.status === 'in_progress' && (
-        <div className="grid3">
-          <button className="btn" style={{ padding: 0 }} disabled={busy} onClick={() => report(2, 0)}>{'2–0'}</button>
-          <button className="btn" style={{ padding: 0 }} disabled={busy} onClick={() => report(1, 1)}>{'1–1'}</button>
-          <button className="btn" style={{ padding: 0 }} disabled={busy} onClick={() => report(0, 2)}>{'0–2'}</button>
-        </div>
-      )}
-      {m.status === 'awaiting_confirmation' && (mineReport ? (
-        <button className="linkbtn mono" disabled={busy} onClick={() => act({ type: 'matchDispute', id: m.id })}>WITHDRAW REPORT</button>
-      ) : (
-        <div className="grid2">
-          <button className="btn solid" disabled={busy} onClick={() => act({ type: 'matchConfirm', id: m.id })}>Confirm {score}</button>
-          <button className="btn ghost" disabled={busy} onClick={() => act({ type: 'matchDispute', id: m.id })}>Dispute</button>
-        </div>
-      ))}
+      <MatchControls m={m} me={me} busy={busy} act={act} openCounter={openCounter} bestOf={2} />
     </div>
   );
 }
@@ -412,55 +416,20 @@ export function League(c: Ctx) {
 function KoCard({ m, label, me, act, busy, openCounter }: { m: KoMatch; label: string } & Pick<Ctx, 'me' | 'act' | 'busy' | 'openCounter'>) {
   const done = m.status === 'completed';
   const side = (id: string) => `side ${done ? (m.winner === id ? 'win' : 'lose') : ''}`;
-  const status = { ready: 'AWAITING START', in_progress: 'IN PROGRESS', game3: 'GAME 3', awaiting_confirmation: 'AWAITING COUNTER-SIGNATURE', completed: 'RESOLVED' }[m.status];
-  const inIt = me === m.a || me === m.b;
-  const p = m.pending;
-  const claim = p ? (p.kind === 'score' ? `${nameOf(m.a)} ${p.a}–${p.b} ${nameOf(m.b)}` : `GAME 3 → ${nameOf(p.winner)}`) : '';
+  const n = (m.games?.length ?? 0) + 1;
+  const status = m.status === 'in_progress' ? (n === 3 ? 'GAME 3 // SUDDEN DEATH' : `GAME ${n}`) : ({ ready: 'AWAITING START', awaiting_confirmation: 'AWAITING BOTH CONFIRMATIONS', completed: 'RESOLVED' } as Record<string, string>)[m.status] ?? m.status;
+  const cm: ConsoleMatch = { ...m, id: m.key };
+  const w = gameWins(cm);
+  const mid = done ? m.scoreLabel : m.score ? `${m.score.a}–${m.score.b}` : m.status === 'in_progress' ? `${w.a}–${w.b}` : 'VS';
   return (
     <div className="panel col ko" style={{ gap: 8 }}>
-      <div className="mono row" style={{ fontSize: 10, letterSpacing: '.14em', color: 'var(--mute)' }}><span>{label}</span><span className="acc">{status}</span></div>
+      <div className="mono row" style={{ fontSize: 10, letterSpacing: '.14em', color: 'var(--mute)' }}><span>{label}</span><span className={`acc ${n === 3 && m.status === 'in_progress' ? 'blink' : ''}`}>{status}</span></div>
       <div className="row">
         <span className={side(m.a)}><small className="mono" style={{ fontSize: 10, color: 'var(--dim)' }}>#{m.seedA} </small>{nameOf(m.a)}</span>
-        <b className="mono acc">{done ? m.scoreLabel : 'VS'}</b>
+        <b className="mono acc">{mid}</b>
         <span className={side(m.b)}>{nameOf(m.b)}<small className="mono" style={{ fontSize: 10, color: 'var(--dim)' }}> #{m.seedB}</small></span>
       </div>
-      {m.status === 'ready' && inIt && <button className="btn" disabled={busy} onClick={() => act({ type: 'koStart', key: m.key })}>Start match</button>}
-      {(m.status === 'in_progress' || m.status === 'game3') && inIt && (
-        <button className="btn ghost lifebtn" onClick={() => openCounter(`ko-${m.key}${m.status === 'game3' ? '-g3' : ''}`, me!, me === m.a ? m.b : m.a)}>
-          Life counter{m.status === 'game3' ? ' · game 3' : ''}
-        </button>
-      )}
-      {m.status === 'in_progress' && inIt && (
-        <div className="grid3">
-          {([[2, 0], [1, 1], [0, 2]] as const).map(([a, b]) => (
-            <button key={`${a}${b}`} className="btn" style={{ padding: 0 }} disabled={busy} onClick={() => act({ type: 'koReport', key: m.key, a, b })}>{a}{'–'}{b}</button>
-          ))}
-        </div>
-      )}
-      {m.status === 'game3' && (
-        <div className="col" style={{ gap: 8 }}>
-          <span className="mono blink" style={{ fontSize: 11, color: '#FF6B60', textAlign: 'center', letterSpacing: '.14em' }}>{'DEADLOCK — GAME 3 // SUDDEN DEATH'}</span>
-          {inIt && (
-            <div className="grid2">
-              <button className="btn" style={{ padding: '0 8px' }} disabled={busy} onClick={() => act({ type: 'koGame3', key: m.key, winner: m.a })}>{nameOf(m.a)} wins</button>
-              <button className="btn" style={{ padding: '0 8px' }} disabled={busy} onClick={() => act({ type: 'koGame3', key: m.key, winner: m.b })}>{nameOf(m.b)} wins</button>
-            </div>
-          )}
-        </div>
-      )}
-      {m.status === 'awaiting_confirmation' && (
-        <div className="col" style={{ gap: 8 }}>
-          <span className="mono" style={{ fontSize: 11, textAlign: 'center', letterSpacing: '.1em', color: 'var(--mute)' }}>CLAIMED: <b className="acc">{claim}</b></span>
-          {inIt && (m.reportedBy === me ? (
-            <button className="linkbtn mono" disabled={busy} onClick={() => act({ type: 'koDispute', key: m.key })}>WITHDRAW REPORT</button>
-          ) : (
-            <div className="grid2">
-              <button className="btn solid" disabled={busy} onClick={() => act({ type: 'koConfirm', key: m.key })}>Confirm</button>
-              <button className="btn ghost" disabled={busy} onClick={() => act({ type: 'koDispute', key: m.key })}>Dispute</button>
-            </div>
-          ))}
-        </div>
-      )}
+      <MatchControls m={cm} me={me} busy={busy} act={act} openCounter={openCounter} bestOf={3} />
     </div>
   );
 }

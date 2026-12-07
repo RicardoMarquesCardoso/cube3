@@ -2,11 +2,11 @@ import { Component, ReactNode, useCallback, useEffect, useMemo, useRef, useState
 import type { Action, EventState, Phase } from '../shared/engine';
 import { advance, hasDue } from '../shared/engine';
 import { nameOf } from '../domain/profiles';
-import * as life from '../domain/life';
+import type { KoMatch } from '../domain/knockout';
 import * as net from '../client/net';
 import { Background, Damage, tone } from './Fx';
 import { Aborted, Champion, Cancelled, Ctx, Draft, Entry, Knockout, League, Lobby, Seating, Select, Vote } from './Screens';
-import { LifeCounter, LifeOp } from './LifeCounter';
+import { MatchConsole, ConsoleMatch } from './LifeCounter';
 import { OperatorPanel } from './Operator';
 
 type Local = 'entry' | 'select' | 'aborted' | 'event';
@@ -73,8 +73,7 @@ export function App() {
   const [sound, setSound] = useState(true);
   const [link, setLink] = useState<net.LinkState>('polling');
   const [ops, setOps] = useState(false);
-  const [counter, setCounter] = useState<{ key: string; bottom: string; top: string } | null>(null);
-  const [lives, setLives] = useState<Record<string, life.Counter>>({});
+  const [counter, setCounter] = useState<string | null>(null);
   const [annSeen, setAnnSeen] = useState(0);
   const [now, setNow] = useState(net.now());
   const [localLog, setLocalLog] = useState<string[]>(['INITIALIZING CUBE PROTOCOL...']);
@@ -209,21 +208,18 @@ export function App() {
     }
   }, [screen, s, me, busy]);
 
-  const lifeOp = (o: LifeOp) => {
-    if (o.type === 'closeCounter') { setCounter(null); return; }
-    if (!counter) return;
-    setLives((m) => {
-      const c = m[counter.key] ?? life.newCounter();
-      const n = o.type === 'lifeAdjust' ? life.adjust(c, o.side, o.delta, Date.now())
-        : o.type === 'lifeSet' ? life.setManual(c, o.side, o.value, Date.now())
-        : o.type === 'lifeUndo' ? life.undo(c) : life.reset();
-      return { ...m, [counter.key]: n };
-    });
-  };
-  const openCounter = (key: string, bottom: string, top: string) => {
-    setLives((m) => (m[key] ? m : { ...m, [key]: life.newCounter() }));
-    setCounter({ key, bottom, top });
-  };
+  const openCounter = (id: string) => setCounter(id);
+  // the match the console is showing (league round in play, or a knockout key)
+  const consoleMatch: { m: ConsoleMatch; bestOf: 2 | 3 } | null = (() => {
+    if (!counter || !s) return null;
+    if (s.phase === 'league' && s.league) { const m = s.league.matches.find((x) => x.id === counter && x.round === s.league!.round + 1); return m ? { m, bestOf: 2 } : null; }
+    if (s.phase === 'ko' && s.ko) {
+      const m = counter.startsWith('po') ? s.ko.tb?.[counter] : (s.ko as unknown as Record<string, KoMatch | null | undefined>)[counter];
+      return m ? { m: { ...m, id: m.key }, bestOf: 3 } : null;
+    }
+    return null;
+  })();
+  useEffect(() => { if (counter && s && !consoleMatch) setCounter(null); }, [counter, s, consoleMatch]);
 
   // ───────── render ─────────
   const stage = STAGE[skin], [a, b] = ACCENT[skin];
@@ -292,7 +288,7 @@ export function App() {
           {toast.text}
         </button>
       )}
-      {counter && <LifeCounter counter={lives[counter.key] ?? life.newCounter()} top={counter.top} bottom={counter.bottom} now={Date.now()} d={lifeOp} />}
+      {consoleMatch && snap && me && <MatchConsole eventId={snap.id} m={consoleMatch.m} me={me} bestOf={consoleMatch.bestOf} busy={busy} act={(x) => void act(x)} onClose={() => setCounter(null)} />}
       {ops && s && me && <OperatorPanel s={s} me={me} act={(x) => void act(x)} busy={busy} onClose={() => setOps(false)} />}
       {overlay && (
         <button className="overlay" onClick={() => setAnnSeen(overlay.seq)}>

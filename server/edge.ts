@@ -31,6 +31,18 @@ const store: Store = {
   async commit(id, version, state, secret, active, tel, now) {
     return rpc<number | null>('cube3_commit', { p_id: id, p_version: version, p_state: state, p_secret: secret, p_phase: state.phase, p_active: active, p_tel: telRows(tel, now) });
   },
+  async loadLife(eventId, matchId) {
+    const r = await fetch(`${URL_}/rest/v1/cube3_lives?key=eq.${encodeURIComponent(eventId + ':' + matchId)}&select=game,life,curve,t0,version`, {
+      headers: { apikey: KEY, Authorization: `Bearer ${KEY}` },
+    });
+    if (!r.ok) throw new Error(`lives: ${r.status} ${await r.text()}`);
+    const x = ((await r.json()) as { game: number; life: [number, number]; curve: [number, number, number][]; t0: number; version: number }[])[0];
+    return x ? { row: { game: x.game, life: x.life, curve: x.curve, t0: Number(x.t0) }, version: x.version } : null;
+  },
+  async saveLife(eventId, matchId, row, version) {
+    const v = await rpc<number | null>('cube3_life_save', { p_event: eventId, p_match: matchId, p_game: row.game, p_life: row.life, p_curve: row.curve, p_t0: row.t0, p_version: version });
+    return v !== null;
+  },
 };
 
 const env: Env = {

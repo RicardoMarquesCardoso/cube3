@@ -31,6 +31,9 @@ export class Sim {
     if (!r.ok) throw new Error(`${p} ${action.type}: ${r.error}`);
     return r.state!;
   }
+  async life(p: string, id: string, game: number, ops: { side: 0 | 1; d?: number; set?: number }[], token = this.tok(p)): Promise<Resp> {
+    return handle({ op: 'life', eventId: this.eventId, token, id, game, ops }, this.store, this.env);
+  }
   async state(): Promise<EventState> { return (await this.store.load(this.eventId))!.state; }
   wait(ms: number) { this.t += ms; }
 }
