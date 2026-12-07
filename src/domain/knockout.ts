@@ -37,6 +37,7 @@ export function playoffRound(po: Playoff, rng: () => number): { po: Playoff; mat
   return { po: { ...po, alive, round: r, cur: keys, keys: [...po.keys, ...keys], byes: alive.slice(2 * n) }, matches };
 }
 export function bracketFor(ids: string[], cut: number): Bracket {
+  if (cut === 1) return { final: null }; // swiss title decided by the tiebreak itself
   if (cut === 2) return { final: directFinal(ids.slice(0, 2)) };
   const [a, b] = semifinals(ids.slice(0, 4));
   return { sf1: a, sf2: b, final: null };

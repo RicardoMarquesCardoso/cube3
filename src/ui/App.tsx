@@ -1,6 +1,6 @@
 import { Component, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Action, EventState, Phase } from '../shared/engine';
-import { advance, hasDue } from '../shared/engine';
+import { advance, hasDue, koMatch } from '../shared/engine';
 import { nameOf } from '../domain/profiles';
 import type { KoMatch } from '../domain/knockout';
 import * as net from '../client/net';
@@ -78,7 +78,8 @@ export function App() {
   const [now, setNow] = useState(net.now());
   const [localLog, setLocalLog] = useState<string[]>(['INITIALIZING CUBE PROTOCOL...']);
   const played = useRef(-1);
-  const resume = useMemo(() => net.session.get(), []);
+  // the saved session (read at start; cleared when the phone leaves an event, so 'Reconnect' never points at a closed one)
+  const [resume, setResume] = useState(() => net.session.get());
 
   const say = (line: string) => setLocalLog((l) => [line, ...l].slice(0, 4));
   const setSnap = useCallback((s: Snap) => {
@@ -123,14 +124,24 @@ export function App() {
 
   // calls
   const inflight = useRef(false);
+  // actions from this phone go out one after another (a tap during another request waits; it is never dropped)
+  const chain = useRef<Promise<unknown>>(Promise.resolve());
   const act = useCallback(async (a: Action, quiet = false) => {
     if (!snap) return;
-    if (!quiet) { if (inflight.current) return; inflight.current = true; setBusy(true); }
-    const r = await net.act(snap.id, a);
-    if (r.state && r.eventId && typeof r.version === 'number') setSnap({ id: r.eventId, version: r.version, state: r.state });
-    if (r.reply && 'myVote' in r.reply) setMyVote(r.reply.myVote ?? null);
-    if (!r.ok && !quiet) setToast({ text: errText(r.error), until: Date.now() + 4000 });
-    if (!quiet) { inflight.current = false; setBusy(false); }
+    const id = snap.id;
+    const run = async () => {
+      const r = await net.act(id, a);
+      if (r.state && r.eventId && typeof r.version === 'number') setSnap({ id: r.eventId, version: r.version, state: r.state });
+      if (r.reply && 'myVote' in r.reply) setMyVote(r.reply.myVote ?? null);
+      if (!r.ok && !quiet) setToast({ text: errText(r.error), until: Date.now() + 4000 });
+      return r;
+    };
+    if (quiet) return run();
+    inflight.current = true; setBusy(true);
+    const p = chain.current.then(run, run);
+    chain.current = p.catch(() => undefined);
+    const r = await p;
+    inflight.current = false; setBusy(false);
     return r;
   }, [snap, setSnap]);
 
@@ -167,7 +178,7 @@ export function App() {
     const r = await net.enter(player);
     setBusy(false);
     if (r.ok && r.eventId && r.state && typeof r.version === 'number') {
-      net.session.set({ eventId: r.eventId, player });
+      net.session.set({ eventId: r.eventId, player }); setResume({ eventId: r.eventId, player });
       played.current = -1; setAnnSeen(0);
       setMe(player); setSnap({ id: r.eventId, version: r.version, state: r.state }); setScreen('event');
       return true;
@@ -179,7 +190,7 @@ export function App() {
   const watchActive = async () => {
     const a = await net.fetchActive();
     if (!a) return;
-    net.session.set({ eventId: a.id, player: null });
+    net.session.set({ eventId: a.id, player: null }); setResume({ eventId: a.id, player: null });
     played.current = -1; setAnnSeen(0); setMe(null); setSnap(a); setScreen('event');
   };
   const reconnect = async () => {
@@ -187,7 +198,7 @@ export function App() {
     setBusy(true);
     const ev = await net.fetchEvent(resume.eventId);
     setBusy(false);
-    if (!ev) { net.session.clear(); return false; }
+    if (!ev) { net.session.clear(); setResume(null); return false; }
     played.current = -1; setAnnSeen(0); setSnap(ev); setScreen('event');
     if (!resume.player) { setMe(null); return true; }
     const r = await net.act(ev.id, { type: 'whoami' });
@@ -198,13 +209,13 @@ export function App() {
     return true;
   };
   const leaveToEntry = () => {
-    net.session.clear(); setSnapRaw(null); setMe(null); setCounter(null); setOps(false); setSel(null); setScreen('entry');
+    net.session.clear(); setResume(null); setSnapRaw(null); setMe(null); setCounter(null); setOps(false); setSel(null); setScreen('entry');
     say('PROTOCOL CLOSED. THE CUBE WAITS.');
   };
   // after leaving the lobby or being removed, drop back to the registry
   useEffect(() => {
     if (screen === 'event' && s && me && s.phase === 'lobby' && !s.players.includes(me) && !busy) {
-      net.session.clear(); setSnapRaw(null); setMe(null); setScreen('select'); say('DISCONNECTED FROM LOBBY.');
+      net.session.clear(); setResume(null); setSnapRaw(null); setMe(null); setScreen('select'); say('DISCONNECTED FROM LOBBY.');
     }
   }, [screen, s, me, busy]);
 
@@ -214,7 +225,7 @@ export function App() {
     if (!counter || !s) return null;
     if (s.phase === 'league' && s.league) { const m = s.league.matches.find((x) => x.id === counter && x.round === s.league!.round + 1); return m ? { m, bestOf: 2 } : null; }
     if (s.phase === 'ko' && s.ko) {
-      const m = counter.startsWith('po') ? s.ko.tb?.[counter] : (s.ko as unknown as Record<string, KoMatch | null | undefined>)[counter];
+      const m = koMatch(s.ko, counter);
       return m ? { m: { ...m, id: m.key }, bestOf: 3 } : null;
     }
     return null;

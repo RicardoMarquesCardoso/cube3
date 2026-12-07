@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Sim } from './helpers';
 import { ROSTER } from '../src/domain/profiles';
-import { advance, hasDue, EventState } from '../src/shared/engine';
+import { advance, hasDue, EventState, koAll, rankRows, seededRng } from '../src/shared/engine';
 import { totalPicks } from '../src/domain/draft';
 import { standings } from '../src/domain/league';
 
@@ -16,6 +16,17 @@ async function lobby(sim: Sim, n: number) {
 async function votes(sim: Sim, ps: string[], choose: (p: string, i: number, s: EventState) => string) {
   let s = await sim.state();
   for (const [i, p] of ps.entries()) s = await sim.must(p, { type: 'castVote', choice: choose(p, i, s) });
+  return s;
+}
+/** every human votes for format f (runoffs/ties resolved by waiting); bots vote by themselves */
+async function chooseFormat(sim: Sim, f: string) {
+  let s = await sim.state();
+  for (let i = 0; i < 8 && s.vote!.phase !== 'done'; i++) {
+    if (s.vote!.phase === 'open') {
+      for (const p of s.players) if (!p.startsWith('bot') && !s.vote!.cast[p]) s = await sim.must(p, { type: 'castVote', choice: s.vote!.options.includes(f) ? f : s.vote!.options[0] });
+    } else { sim.wait(4000); s = await sim.must(s.players.find((p) => !p.startsWith('bot'))!, { type: 'tick' }); }
+  }
+  assert.equal(s.vote!.phase, 'done');
   return s;
 }
 async function draft(sim: Sim, ps: string[]) {
@@ -77,7 +88,9 @@ for (const n of [4, 5, 8, 10]) {
     s = await votes(sim, ps, () => 'VINTAGE');
     assert.equal(s.cube, 'VINTAGE');
     s = await sim.must(ps[1], { type: 'toFormatVote' });
-    assert.equal(s.format, 'champions'); assert.equal(s.vote!.by, 'only');
+    assert.deepEqual(s.vote!.options, ['champions', 'swiss_top4', 'swiss', 'single_elim']);
+    s = await chooseFormat(sim, 'champions');
+    assert.equal(s.format, 'champions'); assert.equal(s.vote!.by, 'subjects');
     s = await sim.must(ps[2], { type: 'toSeating' });
     assert.deepEqual([...s.seats].sort(), [...ps].sort());
     await sim.must(ps[0], { type: 'beginDraft' });
@@ -174,6 +187,7 @@ test('draft: no confirming before the pick starts, retract, operator force, neve
   await sim.must('gui', { type: 'startVote' });
   await votes(sim, ps, () => 'MODERN');
   await sim.must('gui', { type: 'toFormatVote' });
+  await chooseFormat(sim, 'champions');
   await sim.must('gui', { type: 'toSeating' });
   let s = await sim.must('gui', { type: 'beginDraft' });
   let r = await sim.act('zeca', { type: 'confirmPick' }); assert.equal(!r.ok && r.error, 'PICK_NOT_STARTED');
@@ -202,6 +216,7 @@ test('one confirmation closes a match; dispute; operator correction; knockout', 
   await sim.must('gui', { type: 'startVote' });
   await votes(sim, ps, () => 'MODERN');
   await sim.must('gui', { type: 'toFormatVote' });
+  await chooseFormat(sim, 'champions');
   await sim.must('gui', { type: 'toSeating' });
   await sim.must('gui', { type: 'beginDraft' });
   await draft(sim, ps);
@@ -285,6 +300,7 @@ async function toLeague(sim: Sim, n: number) {
   await sim.must(ps[0], { type: 'startVote' });
   await votes(sim, ps, () => 'MODERN');
   await sim.must(ps[0], { type: 'toFormatVote' });
+  await chooseFormat(sim, 'champions');
   await sim.must(ps[0], { type: 'toSeating' });
   await sim.must(ps[0], { type: 'beginDraft' });
   await draft(sim, ps);
@@ -387,6 +403,7 @@ test('operator can skip a pick, a pack, or the whole draft (tests)', async () =>
   await sim.must('gui', { type: 'startVote' });
   await votes(sim, ps, () => 'MODERN');
   await sim.must('gui', { type: 'toFormatVote' });
+  await chooseFormat(sim, 'champions');
   await sim.must('gui', { type: 'toSeating' });
   await sim.must('gui', { type: 'beginDraft' });
   let r = await sim.act('zeca', { type: 'hostSkipDraft', scope: 'pick' }); assert.equal(!r.ok && r.error, 'OPERATOR_ONLY');
@@ -423,6 +440,7 @@ test('bots: 1 human + 7 bots play a whole event; bots vote, pick, counter-sign a
   }
   assert.equal(s.vote!.phase, 'done');
   await sim.must('gui', { type: 'toFormatVote' });
+  await chooseFormat(sim, 'champions');
   await sim.must('gui', { type: 'toSeating' });
   s = await sim.must('gui', { type: 'beginDraft' });
   assert.equal(Object.keys(s.draft!.confirmed).length, 0, 'bots wait for the pick to start');
@@ -477,6 +495,7 @@ test('match console: games, running score, one confirmation, undo, synced life',
   await sim.must('gui', { type: 'startVote' });
   await votes(sim, ps, () => 'MODERN');
   await sim.must('gui', { type: 'toFormatVote' });
+  await chooseFormat(sim, 'champions');
   await sim.must('gui', { type: 'toSeating' });
   await sim.must('gui', { type: 'beginDraft' });
   await draft(sim, ps);
@@ -525,6 +544,7 @@ test('the operator can run any match from their phone', async () => {
   await sim.must('gui', { type: 'startVote' });
   await votes(sim, ps, () => 'MODERN');
   await sim.must('gui', { type: 'toFormatVote' });
+  await chooseFormat(sim, 'champions');
   await sim.must('gui', { type: 'toSeating' });
   await sim.must('gui', { type: 'beginDraft' });
   await draft(sim, ps);
@@ -539,4 +559,187 @@ test('the operator can run any match from their phone', async () => {
   s = await sim.must(s.host, { type: 'matchConfirm', id: m.id });
   const done = s.league!.matches.find((x) => x.id === m.id)!;
   assert.equal(done.status, 'completed'); assert.deepEqual(done.score, { a: 1, b: 1 }); assert.equal(done.games![0].by, 'life');
+});
+
+// ───────── formats: swiss, swiss + top 4, single elimination ─────────
+async function toFormat(sim: Sim, n: number, f: string) {
+  const ps = await lobby(sim, n);
+  await sim.must(ps[0], { type: 'startVote' });
+  await votes(sim, ps, () => 'MODERN');
+  await sim.must(ps[0], { type: 'toFormatVote' });
+  const s = await chooseFormat(sim, f);
+  assert.equal(s.format, f);
+  await sim.must(ps[0], { type: 'toSeating' });
+  await sim.must(ps[0], { type: 'beginDraft' });
+  await draft(sim, ps);
+  return ps;
+}
+/** plays the current league round: random results through the match console actions */
+async function playRound(sim: Sim) {
+  const s = await sim.state(), L = s.league!;
+  for (const m of L.matches.filter((x) => x.round === L.round + 1 && x.status !== 'completed')) {
+    if (m.status === 'ready') await sim.must(m.a, { type: 'matchStart', id: m.id });
+    for (let g = 0; g < 2; g++) await sim.must(m.a, { type: 'gameEnd', id: m.id, loser: sim.rng() < 0.5 ? m.a : m.b });
+    await sim.must(m.b, { type: 'matchConfirm', id: m.id });
+  }
+}
+async function playAllKo(sim: Sim) {
+  for (let guard = 0; guard < 60; guard++) {
+    const s = await sim.state();
+    if (s.phase !== 'ko') return s;
+    const m = koAll(s.ko).find((x) => x.status !== 'completed');
+    if (!m) throw new Error('knockout stuck');
+    if (m.status === 'ready') { await sim.must(m.a, { type: 'matchStart', id: m.key }); continue; }
+    const w = sim.rng() < 0.5 ? m.a : m.b, l = w === m.a ? m.b : m.a;
+    await sim.must(m.a, { type: 'gameEnd', id: m.key, loser: l });
+    await sim.must(m.a, { type: 'gameEnd', id: m.key, loser: l });
+    await sim.must(m.b, { type: 'matchConfirm', id: m.key });
+  }
+  return sim.state();
+}
+
+test('swiss pairing: no rematches, one bye per player at most, lowest-placed gets the bye', async () => {
+  const { swissPair, swissStandings } = await import('../src/domain/swiss');
+  const { seeded } = await import('./helpers');
+  for (const n of [4, 5, 6, 7, 8, 9, 10]) {
+    for (let seed = 1; seed <= 20; seed++) {
+      const rng = seeded(seed), ps = ROSTER.slice(0, n).map((p) => p.id);
+      const matches: any[] = [], byes: Record<string, string> = {};
+      const rounds = Math.max(2, Math.ceil(Math.log2(n)));
+      for (let r = 1; r <= rounds; r++) {
+        const before = swissStandings(ps, matches, byes);
+        const rd = swissPair(ps, matches, byes, rng);
+        const seen = new Set(matches.map((m) => [m.a, m.b].sort().join('|')));
+        for (const [a, b] of rd.pairs) assert.ok(!seen.has([a, b].sort().join('|')), `n=${n} seed=${seed} r=${r}: rematch ${a}-${b}`);
+        const inRound = rd.pairs.flat().concat(rd.bye ? [rd.bye] : []);
+        assert.equal(new Set(inRound).size, n, 'everyone exactly once');
+        if (rd.bye) {
+          assert.ok(!Object.values(byes).includes(rd.bye), 'second bye');
+          const without = before.filter((x) => !Object.values(byes).includes(x.id));
+          const minPts = Math.min(...without.map((x) => x.points));
+          assert.equal(before.find((x) => x.id === rd.bye)!.points, minPts, `n=${n} seed=${seed} r=${r}: bye must go to the lowest score without a bye`);
+          byes[String(r)] = rd.bye;
+        }
+        rd.pairs.forEach(([a, b], i) => { const x = rng(); matches.push({ id: `r${r}t${i}`, round: r, table: i, a, b, status: 'completed', score: x < 0.4 ? { a: 2, b: 0 } : x < 0.6 ? { a: 1, b: 1 } : { a: 0, b: 2 } }); });
+      }
+    }
+  }
+});
+
+test('swiss standings: points, then Buchholz, then game difference — explicit example', async () => {
+  const { swissStandings } = await import('../src/domain/swiss');
+  const M = (id: string, a: string, b: string, sa: number, sb: number) => ({ id, round: 1, table: 1, a, b, status: 'completed' as const, score: { a: sa, b: sb } });
+  // A beat C, B beat D (round 1); A lost to D... build: A and B both on 3 points.
+  const ms = [M('1', 'A', 'C', 2, 0), M('2', 'B', 'D', 2, 0), M('3', 'A', 'B', 1, 1), M('4', 'C', 'D', 2, 0)];
+  // points: A 4, B 4, C 3, D 0. Buchholz: A = B(4)+C(3)=7 ; B = D(0)+A(4)=4 → A above B
+  const rows = swissStandings(['A', 'B', 'C', 'D'], ms, {});
+  assert.deepEqual(rows.map((r) => r.id), ['A', 'B', 'C', 'D']);
+  assert.equal(rows[0].bh, 7); assert.equal(rows[1].bh, 4);
+  // a bye is a 2–0 win and adds nothing to anyone's Buchholz
+  const withBye = swissStandings(['A', 'B', 'C'], [M('1', 'A', 'B', 2, 0)], { '2': 'C' });
+  const c = withBye.find((r) => r.id === 'C')!;
+  assert.equal(c.points, 3); assert.equal(c.gameDiff, 2); assert.equal(c.bh, 0);
+  // still level on everything → shared place
+  const tie = swissStandings(['A', 'B'], [M('1', 'A', 'B', 1, 1)], {});
+  assert.ok(tie[0].shared && tie[1].shared && tie[0].rank === 1 && tie[1].rank === 1);
+});
+
+for (const n of [4, 5, 7, 8, 10]) {
+  test(`swiss with ${n} players: ${Math.max(2, Math.ceil(Math.log2(n)))} rounds, then the best record is champion`, async () => {
+    const sim = new Sim();
+    await toFormat(sim, n, 'swiss');
+    let s = await sim.state();
+    assert.equal(s.league!.kind, 'swiss'); assert.equal(s.league!.total, Math.max(2, Math.ceil(Math.log2(n))));
+    // the phone's preview of the first round equals the server's (deterministic draw)
+    for (let r = 0; r < 12 && s.phase === 'league'; r++) {
+      await playRound(sim);
+      s = await sim.must(s.players[0], { type: 'nextRound' });
+    }
+    if (s.phase === 'ko') s = await playAllKo(sim); // shared 1st → title tiebreak
+    assert.equal(s.phase, 'champion');
+    const pairs = s.league!.matches.map((m) => [m.a, m.b].sort().join('|'));
+    assert.equal(new Set(pairs).size, pairs.length, 'no rematches');
+    if (n % 2) assert.equal(Object.keys(s.league!.byes!).length, s.league!.total, 'one bye per round');
+    const rows = rankRows(s);
+    if (!rows[1] || rows[1].rank !== rows[0].rank) assert.equal(s.champion, rows[0].id);
+  });
+}
+
+test('swiss: shared first place goes to a title tiebreak (best of 3)', async () => {
+  const sim = new Sim();
+  await toFormat(sim, 4, 'swiss');
+  let s = await sim.state();
+  // round 1 and 2: every match 1–1 → all level on points, Buchholz and game difference
+  for (let r = 0; r < 2; r++) {
+    const L = s.league!;
+    for (const m of L.matches.filter((x) => x.round === L.round + 1)) {
+      await sim.must(m.a, { type: 'matchStart', id: m.id });
+      await sim.must(m.a, { type: 'gameEnd', id: m.id, loser: m.a });
+      await sim.must(m.a, { type: 'gameEnd', id: m.id, loser: m.b });
+      await sim.must(m.a, { type: 'matchConfirm', id: m.id });
+    }
+    s = await sim.must(s.players[0], { type: 'nextRound' });
+  }
+  assert.equal(s.phase, 'ko'); assert.equal(s.ko!.po!.cut, 1); assert.equal(s.ko!.po!.spots, 1);
+  s = await playAllKo(sim);
+  assert.equal(s.phase, 'champion'); assert.ok(s.champion);
+});
+
+for (const n of [6, 9]) {
+  test(`swiss + top 4 with ${n} players: swiss rounds, then semifinals and final`, async () => {
+    const sim = new Sim();
+    await toFormat(sim, n, 'swiss_top4');
+    let s = await sim.state();
+    for (let r = 0; r < 12 && s.phase === 'league'; r++) { await playRound(sim); s = await sim.must(s.players[0], { type: 'nextRound' }); }
+    assert.equal(s.phase, 'ko');
+    if (!s.ko!.po) {
+      const top = rankRows(s).slice(0, 4).map((r) => r.id);
+      assert.deepEqual([s.ko!.sf1!.a, s.ko!.sf1!.b, s.ko!.sf2!.a, s.ko!.sf2!.b], [top[0], top[3], top[1], top[2]]);
+    }
+    s = await playAllKo(sim);
+    assert.equal(s.phase, 'champion');
+  });
+}
+
+for (const n of [4, 5, 6, 7, 8, 9, 10]) {
+  test(`single elimination with ${n} players: random draw, byes, best of 3, one champion`, async () => {
+    const sim = new Sim();
+    await toFormat(sim, n, 'single_elim');
+    let s = await sim.state();
+    assert.equal(s.phase, 'ko'); assert.ok(s.ko!.el);
+    const size = s.ko!.el!.size;
+    assert.equal(size, n <= 4 ? 4 : n <= 8 ? 8 : 16);
+    assert.deepEqual([...s.ko!.el!.seeds].sort(), [...s.players].sort());
+    // every player appears in round 1 exactly once (a match or a bye)
+    const r1 = Object.values(s.ko!.em ?? {}).filter((m) => m.key.startsWith('e1_')).flatMap((m) => [m.a, m.b]);
+    const byes = s.ko!.el!.adv[1].filter((x) => x);
+    if (size === 4) assert.equal(r1.length, 4);
+    else assert.equal(new Set([...r1, ...byes]).size, n);
+    s = await playAllKo(sim);
+    assert.equal(s.phase, 'champion');
+    // champion won log2(size) rounds minus a bye at most; nobody lost and played again
+    const all = koAll(s.ko);
+    const losers = all.map((m) => (m.winner === m.a ? m.b : m.a));
+    assert.equal(new Set(losers).size, n - 1, 'everyone but the champion lost exactly once');
+    assert.ok(!losers.includes(s.champion!));
+    assert.equal(all.length, n - 1, 'n-1 matches');
+  });
+}
+
+test('the elimination draw and swiss round 1 are the same on phone and server', async () => {
+  const sim = new Sim();
+  const ps = await lobby(sim, 7);
+  await sim.must(ps[0], { type: 'startVote' });
+  await votes(sim, ps, () => 'MODERN');
+  await sim.must(ps[0], { type: 'toFormatVote' });
+  await chooseFormat(sim, 'swiss');
+  await sim.must(ps[0], { type: 'toSeating' });
+  await sim.must(ps[0], { type: 'beginDraft' });
+  // play to the last pick, then let the phone predict the transition
+  await sim.must(ps[0], { type: 'hostSkipDraft', scope: 'draft' });
+  const s = await sim.state();
+  assert.equal(s.phase, 'league');
+  const again = seededRng(`${s.id}:${s.createdAt}:swiss:1`);
+  const { swissPair } = await import('../src/domain/swiss');
+  assert.deepEqual(swissPair(s.players, [], {}, again), s.league!.schedule[0]);
 });

@@ -5,7 +5,10 @@ import { DEFAULT_DRAFT as D, cardsLeft, pickIndex, totalPicks, dirLabel } from '
 import { standings, Match } from '../domain/league';
 import { advanceOdds, oddsLabel } from '../domain/odds';
 import { KoMatch } from '../domain/knockout';
-import { FORMATS, CUBES, describeFormat, formatName, cutSize, MIN_PLAYERS, MAX_PLAYERS, CARDS_PER_PLAYER, FormatId } from '../domain/event';
+import { FORMATS, CUBES, describeFormat, formatName, cutSize, cutFor, formatGuide, tiebreakShort, MIN_PLAYERS, MAX_PLAYERS, CARDS_PER_PLAYER, FormatId } from '../domain/event';
+import { rankRows, totalRounds, koLabel } from '../shared/engine';
+import { roundName } from '../domain/bracket';
+import type { SwissStanding } from '../domain/swiss';
 import { HeroCube, photoOf } from './Fx';
 import { MatchOutcome, ManualScore, ConsoleMatch } from './LifeCounter';
 
@@ -133,7 +136,32 @@ export function Lobby({ s, me, act, busy }: Ctx) {
 }
 
 // ───────── vote ─────────
+/** "?" — how a format runs for this number of players, with the tiebreak criteria in order. */
+export function FormatSheet({ f, n, onClose }: { f: string; n: number; onClose: () => void }) {
+  const g = formatGuide(f as FormatId, n);
+  return (
+    <div className="sheet" role="dialog" aria-modal="true" aria-label={`How ${g.name} works`} onClick={onClose}>
+      <div className="sheet-in panel col" style={{ gap: 10 }} onClick={(e) => e.stopPropagation()}>
+        <div className="row">
+          <span className="mono kicker">{`// HOW IT RUNS · ${n} PLAYERS`}</span>
+          <button className="iconbtn" aria-label="Close" onClick={onClose}>{'✕'}</button>
+        </div>
+        <b style={{ fontSize: 20, letterSpacing: '.06em' }}>{g.name}</b>
+        <ol className="mono sheet-list">{g.lines.map((l) => <li key={l}>{l}</li>)}</ol>
+        <span className="mono label">TIEBREAK · IN THIS ORDER</span>
+        <ol className="mono sheet-list">{g.tiebreak.map((l) => <li key={l}>{l}</li>)}</ol>
+        <span className="mono note">{`ESTIMATED DURATION ${g.duration}`}</span>
+        <button className="btn" onClick={onClose}>Got it</button>
+      </div>
+    </div>
+  );
+}
+const HelpBtn = ({ name, onClick }: { name: string; onClick: () => void }) => (
+  <button className="qbtn mono" aria-label={`How ${name} works`} title="How it works" onClick={onClick}>?</button>
+);
+
 export function Vote({ s, me, now, act, busy, myVote }: Ctx) {
+  const [help, setHelp] = useState<string | null>(null);
   const v = s.vote!, K = v.kind === 'cube', N = K ? 'CUBES' : 'PROTOCOLS', n = s.players.length;
   const shown = !!v.counts && v.phase !== 'open';
   const cycling = v.phase === 'decide' ? v.tied[Math.floor(now / 110) % v.tied.length] : null;
@@ -160,7 +188,7 @@ export function Vote({ s, me, now, act, busy, myVote }: Ctx) {
           const hot = (v.phase === 'done' && v.winner === c.id) || cycling === c.id;
           const tied = shown && v.tied.length > 1 && v.tied.includes(c.id);
           const y = mine === c.id;
-          return (
+          const opt = (
             <button key={c.id} className={`opt ${y ? 'mine' : ''} ${tied ? 'tied' : ''} ${hot ? 'hot' : ''}`} disabled={!canVote || busy} aria-pressed={y}
               onClick={() => act({ type: 'castVote', choice: c.id })}>
               <div className="bar" style={{ width: `${(cnt / n) * 100}%` }} />
@@ -168,6 +196,7 @@ export function Vote({ s, me, now, act, busy, myVote }: Ctx) {
               <span className="mono" style={{ fontSize: 12, fontWeight: 700 }}>{shown ? `${cnt}/${n}` : y ? 'YOUR VOTE' : ''}</span>
             </button>
           );
+          return K ? opt : <div key={c.id} className="optrow">{opt}<HelpBtn name={c.name} onClick={() => setHelp(c.id)} /></div>;
         })}
       </div>
       {v.by !== 'only' && (
@@ -176,6 +205,7 @@ export function Vote({ s, me, now, act, busy, myVote }: Ctx) {
           <div className="grid4">{s.players.map((p) => <div key={p} className={`chip mono ${v.cast[p] ? 'on' : ''} ${p === me ? 'me' : ''}`}>{nameOf(p)}</div>)}</div>
         </div>
       )}
+      {help && <FormatSheet f={help} n={n} onClose={() => setHelp(null)} />}
       {v.phase === 'done' && v.winner && (
         <>
           <div className="verdict">
@@ -341,47 +371,58 @@ function MatchCard({ m, me, now, act, busy, openCounter }: { m: Match } & Pick<C
   );
 }
 export function Standings({ s, me }: { s: EventState; me: string | null }) {
-  const cut = cutSize(s.players.length), L = s.league;
-  const rows = standings(s.players, L?.matches ?? [], nameOf);
-  const odds = L ? advanceOdds(s.players, L.schedule, L.matches, cut) : null;
+  const f = s.format ?? 'champions', L = s.league, swiss = L?.kind === 'swiss';
+  const cut = Math.max(1, cutFor(f, s.players.length));
+  const rows = rankRows(s);
+  const odds = L && !swiss ? advanceOdds(s.players, L.schedule, L.matches, cut) : null;
   return (
     <div className="panel col" style={{ gap: 2, padding: '10px 12px' }}>
-      <div className="std head mono"><span>#</span><span>SUBJECT</span><span>P</span><span>W</span><span>D</span><span>L</span><span className="r">PTS</span><span className="r" title="P(ADVANCE) IF EVERY GAME IS 50/50">ADV</span></div>
+      <div className="std head mono"><span>#</span><span>SUBJECT</span><span>P</span><span>W</span><span>D</span><span>L</span><span className="r">PTS</span>
+        {swiss ? <span className="r" title="BUCHHOLZ: SUM OF YOUR OPPONENTS' POINTS">BH</span> : <span className="r" title="P(ADVANCE) IF EVERY GAME IS 50/50">ADV</span>}</div>
       {rows.map((r, i) => {
         const o = odds?.by.get(r.id);
         return (
           <div key={r.id} className={`std mono ${i < cut ? 'top' : ''} ${r.id === me ? 'me' : ''} ${i === cut - 1 ? 'cut' : ''}`}>
             <span style={{ color: i < cut ? 'var(--a)' : '#4E5A68' }}>{r.rank}{r.shared ? '=' : ''}</span><span className="n">{nameOf(r.id)}</span>
             <span>{r.played}</span><span>{r.won}</span><span>{r.drawn}</span><span>{r.lost}</span><b className="r">{r.points}</b>
-            <span className={`r x3adv ${o?.sure ? (o.p > 0.5 ? 'in' : 'out') : ''}`}>{oddsLabel(o)}</span>
+            {swiss ? <span className="r">{(r as SwissStanding).bh}</span>
+              : <span className={`r x3adv ${o?.sure ? (o.p > 0.5 ? 'in' : 'out') : ''}`}>{oddsLabel(o)}</span>}
           </div>
         );
       })}
+      <span className="mono x3note">{`TIEBREAK // ${tiebreakShort(f)}`}</span>
       {odds && <span className="mono x3note">{`ADV // CHANCE TO MAKE TOP ${cut} IF EVERY GAME IS 50/50 // ${odds.exact ? 'EXACT' : 'SIMULATED x20K'}`}</span>}
+      {swiss && <span className="mono x3note">{'BH // BUCHHOLZ: SUM OF THE POINTS OF EVERY OPPONENT YOU PLAYED'}</span>}
     </div>
   );
 }
 export function League(c: Ctx) {
   const { s, me, now, act, busy } = c;
   const L = s.league!, n = L.round + 1, cur = L.matches.filter((m) => m.round === n);
+  const [help, setHelp] = useState(false);
+  const f = s.format ?? 'champions', swiss = L.kind === 'swiss', total = totalRounds(L);
   const mine = cur.find((m) => m.a === me || m.b === me);
   const isOp = !!me && s.host === me;
   const others = cur.filter((m) => m !== mine);
   const bye = L.schedule[L.round]?.bye ?? null;
-  const cut = cutSize(s.players.length);
+  const cut = cutFor(f, s.players.length);
   const done = cur.length > 0 && cur.every((m) => m.status === 'completed');
-  const last = L.round >= L.schedule.length - 1;
+  const last = L.round >= total - 1;
   return (
     <div className="col">
       <div className="row">
-        <b style={{ fontSize: 22, letterSpacing: '.08em' }}>ROUND {n}/{L.schedule.length}</b>
-        <span className="mono" style={{ fontSize: 10, color: 'var(--mute)' }}>TOP {cut} ADVANCE</span>
+        <b style={{ fontSize: 22, letterSpacing: '.08em' }}>{swiss ? 'SWISS ' : ''}ROUND {n}/{total}</b>
+        <span className="row" style={{ gap: 6 }}>
+          <span className="mono" style={{ fontSize: 10, color: 'var(--mute)' }}>{cut === 1 ? 'BEST RECORD WINS' : `TOP ${cut} ADVANCE`}</span>
+          <HelpBtn name={formatName(f)} onClick={() => setHelp(true)} />
+        </span>
       </div>
+      {help && <FormatSheet f={f} n={s.players.length} onClose={() => setHelp(false)} />}
       {bye === me && me && (
         <div className="panel hot col center" style={{ gap: 4, padding: 14 }}>
           <span className="mono label">STANDBY ROUND</span>
           <b className="acc" style={{ fontSize: 18, letterSpacing: '.08em' }}>NO MATCH ASSIGNED. YOU HAVE A BYE.</b>
-          <span className="mono" style={{ fontSize: 10, color: 'var(--dim)' }}>BYES AWARD NO POINTS</span>
+          <span className="mono" style={{ fontSize: 10, color: 'var(--dim)' }}>{swiss ? 'A SWISS BYE COUNTS AS A 2–0 WIN (3 PTS)' : 'BYES AWARD NO POINTS'}</span>
         </div>
       )}
       {mine && <MatchCard m={mine} {...c} />}
@@ -405,13 +446,13 @@ export function League(c: Ctx) {
       </div>
       {bye && bye !== me && (
         <div className="mrow mono" style={{ gridTemplateColumns: '1fr auto' }}>
-          <span style={{ color: 'var(--dim)' }}>BYE // {nameOf(bye)}</span><span className="st" style={{ color: 'var(--dim)' }}>NO MATCH</span>
+          <span style={{ color: 'var(--dim)' }}>BYE // {nameOf(bye)}</span><span className="st" style={{ color: 'var(--dim)' }}>{swiss ? '2–0 WIN' : 'NO MATCH'}</span>
         </div>
       )}
       <Standings s={s} me={me} />
       {me && s.players.includes(me) && (
         <button className="btn solid" disabled={!done || busy} onClick={() => act({ type: 'nextRound' })}>
-          {done ? (last ? `Lock top ${cut}` : `Advance to round ${n + 1}`) : 'Round in progress'}
+          {done ? (last ? (cut === 1 ? 'Decide the champion' : `Lock top ${cut}`) : `Advance to round ${n + 1}`) : 'Round in progress'}
         </button>
       )}
     </div>
@@ -440,30 +481,70 @@ function KoCard({ m, label, me, act, busy, openCounter, host }: { m: KoMatch; la
   );
 }
 export function Knockout(c: Ctx) {
-  const k = c.s.ko!, po = k.po;
+  const k = c.s.ko!, po = k.po, host = c.me === c.s.host, el = k.el;
+  const [help, setHelp] = useState(false);
+  const f = c.s.format ?? 'champions';
   return (
     <div className="col">
-      <div className="mono kicker">// ELIMINATION PROTOCOL</div>
+      <div className="row">
+        <div className="mono kicker">{el ? '// SINGLE ELIMINATION' : po?.cut === 1 ? '// TITLE TIEBREAK' : '// ELIMINATION PROTOCOL'}</div>
+        <HelpBtn name={formatName(f)} onClick={() => setHelp(true)} />
+      </div>
+      {help && <FormatSheet f={f} n={c.s.players.length} onClose={() => setHelp(false)} />}
       <h1>ONE PLAYER WILL REMAIN.</h1>
-      {po && po.keys.map((key) => k.tb?.[key] && <KoCard key={key} m={k.tb[key]} label={`TIEBREAK R${k.tb[key].po} // SHARED #${po.seed}`} {...c} host={c.me === c.s.host} />)}
+      {po && po.keys.map((key) => k.tb?.[key] && <KoCard key={key} m={k.tb[key]} label={po.cut === 1 ? `TITLE TIEBREAK R${k.tb[key].po} // SHARED 1ST` : `TIEBREAK R${k.tb[key].po} // SHARED #${po.seed}`} {...c} host={host} />)}
       {po && !po.done && po.byes.length > 0 && <div className="pending mono">{`TIEBREAK BYE // ${po.byes.map(nameOf).join(' \u00B7 ')}`}</div>}
-      {k.sf1 && <KoCard m={k.sf1} label="SEMIFINAL // 1 VS 4" {...c} host={c.me === c.s.host} />}
-      {k.sf2 && <KoCard m={k.sf2} label="SEMIFINAL // 2 VS 3" {...c} host={c.me === c.s.host} />}
-      {k.final ? <KoCard m={k.final} label={k.sf1 ? 'FINAL' : 'FINAL // 1 VS 2'} {...c} host={c.me === c.s.host} />
-        : <div className="pending mono">{po && !po.done ? 'BRACKET // AWAITING TIEBREAK' : 'FINAL // AWAITING SEMIFINAL OUTCOMES'}</div>}
+      {el ? <ElimBracket {...c} host={host} /> : (
+        <>
+          {k.sf1 && <KoCard m={k.sf1} label="SEMIFINAL // 1 VS 4" {...c} host={host} />}
+          {k.sf2 && <KoCard m={k.sf2} label="SEMIFINAL // 2 VS 3" {...c} host={host} />}
+          {k.final ? <KoCard m={k.final} label={k.sf1 ? 'FINAL' : 'FINAL // 1 VS 2'} {...c} host={host} />
+            : po?.cut !== 1 && <div className="pending mono">{po && !po.done ? 'BRACKET // AWAITING TIEBREAK' : 'FINAL // AWAITING SEMIFINAL OUTCOMES'}</div>}
+        </>
+      )}
     </div>
+  );
+}
+/** Single elimination, round by round: matches, byes and slots still waiting for a winner. */
+function ElimBracket(c: Ctx & { host: boolean }) {
+  const k = c.s.ko!, el = k.el!;
+  const rounds = Array.from({ length: el.rounds }, (_, i) => i + 1);
+  return (
+    <>
+      {rounds.map((r) => {
+        const slots = Array.from({ length: el.size / 2 ** r }, (_, i) => i + 1);
+        return (
+          <div key={r} className="col" style={{ gap: 8 }}>
+            <span className="mono label">{roundName(el.size, r)}</span>
+            {slots.map((i) => {
+              const key = r === el.rounds ? 'final' : `e${r}_${i}`;
+              const m = key === 'final' ? k.final : k.em?.[key];
+              if (m) return <KoCard key={key} m={m} label={`${koLabel(c.s, key)} // #${m.seedA} VS #${m.seedB}`} {...c} />;
+              const a = el.adv[r - 1][2 * i - 2], b = el.adv[r - 1][2 * i - 1];
+              if (a === null || b === null) {
+                const who = a || b;
+                return who ? <div key={key} className="pending mono">{`BYE // ${nameOf(who)} → ${roundName(el.size, r + 1)}`}</div> : null;
+              }
+              return <div key={key} className="pending mono">{`${roundName(el.size, r)} ${r === el.rounds ? '' : i} // AWAITING ${roundName(el.size, r - 1)} RESULTS`}</div>;
+            })}
+          </div>
+        );
+      })}
+    </>
   );
 }
 
 // ───────── end states ─────────
 export function Champion({ s, onNew }: { s: EventState; onNew: () => void }) {
-  const r = standings(s.players, s.league?.matches ?? [], nameOf).find((x) => x.id === s.champion);
+  const r = s.league ? rankRows(s).find((x) => x.id === s.champion) : null;
+  const swissOnly = s.format === 'swiss';
   return (
     <div className="col center fillv" style={{ gap: 16 }}>
       <div className="stage"><div className="rays" style={{ opacity: 0.85 }} /><div className="champframe"><Avatar id={s.champion} on /></div></div>
       <div className="mono label" style={{ fontSize: 11, letterSpacing: '.2em' }}>THE CUBE HAS CHOSEN ITS CHAMPION.</div>
       <div className="champname">{nameOf(s.champion)}</div>
-      {r && <div className="mono" style={{ fontSize: 12, color: '#C9D2DC' }}>LEAGUE {r.won}W {r.drawn}D {r.lost}L // {r.points} PTS // UNDEFEATED IN ELIMINATION</div>}
+      {r && <div className="mono" style={{ fontSize: 12, color: '#C9D2DC' }}>{s.league?.kind === 'swiss' ? 'SWISS' : 'LEAGUE'} {r.won}W {r.drawn}D {r.lost}L // {r.points} PTS // {swissOnly ? 'BEST RECORD' : 'UNDEFEATED IN ELIMINATION'}</div>}
+      {!r && s.format === 'single_elim' && <div className="mono" style={{ fontSize: 12, color: '#C9D2DC' }}>{`SINGLE ELIMINATION // ${s.ko?.el?.rounds ?? ''} ROUNDS // NEVER LOST A MATCH`}</div>}
       <button className="btn" style={{ alignSelf: 'stretch', marginTop: 8 }} onClick={onNew}>New protocol</button>
     </div>
   );

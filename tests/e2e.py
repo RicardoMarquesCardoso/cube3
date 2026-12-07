@@ -8,6 +8,7 @@ BASE = 'http://localhost:8787'
 SHOTS = '.shots'; os.makedirs(SHOTS, exist_ok=True)
 PLAYERS = ['gui', 'zeca', 'lomba', 'camelo']
 errors = []
+ALL = []
 
 def shot(p, name): p.screenshot(path=f'{SHOTS}/{name}.png')
 
@@ -23,7 +24,10 @@ def state(page):
       const r = await fetch('/events?id=eq.' + ses.eventId); return (await r.json())[0].state; }""", page.dev)
 
 def wait_text(page, text, timeout=15000):
-    page.get_by_text(text, exact=False).first.wait_for(timeout=timeout)
+    try: page.get_by_text(text, exact=False).first.wait_for(timeout=timeout)
+    except Exception:
+        for q in ALL: q.screenshot(path=f'{SHOTS}/FAIL-{q.who}.png')
+        raise
 
 def skip_overlay(page):
     for _ in range(3):
@@ -44,7 +48,7 @@ with sync_playwright() as pw:
         p.on('pageerror', lambda e, w=who: errors.append(f'{w}: {e}'))
         p.on('console', lambda m, w=who: errors.append(f'{w} console: {m.text}') if m.type == 'error' and 'ERR_FAILED' not in m.text and 'Failed to load resource' not in m.text else None)
         p.goto(f'{BASE}/?api={BASE}&dev=p{i}')
-        pages.append(p)
+        pages.append(p); ALL.append(p)
     host = pages[0]
 
     # entry → registry → lock in (host first: opens the protocol)
@@ -80,8 +84,18 @@ with sync_playwright() as pw:
     for p in pages: wait_text(p, 'THE SUBJECTS HAVE CHOSEN')
     shot(pages[2], '05-vote-result')
     pages[2].get_by_role('button', name='Proceed to format election').click()
-    for p in pages: wait_text(p, 'PROTOCOL ASSIGNED'); skip_overlay(p)
+    for p in pages: wait_text(p, 'CHOOSE THE PROTOCOL'); skip_overlay(p)
     shot(pages[0], '06-format')
+    # the "?" explains each format, with its tiebreak criteria in order
+    pages[0].get_by_role('button', name='How SWISS works').click()
+    wait_text(pages[0], 'TIEBREAK · IN THIS ORDER'); wait_text(pages[0], 'BUCHHOLZ')
+    shot(pages[0], '06b-format-help-swiss')
+    pages[0].get_by_role('button', name='Got it').click()
+    pages[0].get_by_role('button', name='How SINGLE ELIMINATION works').click()
+    wait_text(pages[0], 'RANDOM DRAW'); shot(pages[0], '06c-format-help-elim')
+    pages[0].get_by_role('button', name='Got it').click()
+    for p in pages: p.locator('button.opt', has_text='CHAMPIONS LEAGUE').click()
+    for p in pages: wait_text(p, 'PROTOCOL SELECTED'); skip_overlay(p)
     pages[1].get_by_role('button', name='Proceed to seating').click()
     for p in pages: wait_text(p, 'SEATING IS FINAL')
     shot(pages[0], '07-seating')
@@ -199,7 +213,8 @@ with sync_playwright() as pw:
     top(fa, 'CONCEDE GAME'); top(fa, re.compile('TAP AGAIN'))            # G1 → fa
     wait_text(fb, 'GAME 2')
     fb.locator('.panel.ko').get_by_role('button', name=re.compile('Open match console')).click()
-    top(fb, 'CONCEDE GAME'); top(fb, re.compile('TAP AGAIN'))            # G2 → fb (fa concedes on fb's phone)
+    top(fb, 'CONCEDE GAME'); wait_text(fb, 'TAP AGAIN')
+    top(fb, re.compile('TAP AGAIN')); wait_text(fb, 'GAME 3')          # G2 → fb (fa concedes on fb's phone)
     wait_text(fa, 'GAME 3 · 1–1')
     shot(fa, '15-game3')
     top(fa, 'Minus 5'); top(fa, 'Minus 5'); top(fa, 'Minus 5'); top(fa, 'Minus 5')
@@ -222,6 +237,54 @@ with sync_playwright() as pw:
     pages[2].locator('button.pcard', has_text='LOMBA').click(); pages[2].get_by_role('button', name='Lock in').click()
     wait_text(pages[2], 'Need 3 more')
     shot(pages[2], '17-new-protocol')
+
+    # second event: SINGLE ELIMINATION, 4 browsers, played through the UI's bracket
+    host2 = pages[2]
+    for p, who in ((pages[0], 'GUI'), (pages[1], 'ZECA'), (pages[3], 'CAMELO')):
+        p.get_by_role('button', name='New protocol').click()
+        p.wait_for_timeout(400)
+        rc = p.get_by_role('button', name=f'Reconnect as {who}')
+        if rc.count(): rc.click(); continue      # a phone with a saved identity goes straight in
+        p.get_by_role('button', name='Enter the Cube').click()
+        p.locator('button.pcard', has_text=who).click()
+        p.get_by_role('button', name='Lock in').click()
+    for p in pages: wait_text(p, 'AWAITING SUBJECTS')
+    host2.get_by_role('button', name='Initiate vote').click()
+    for p in pages: wait_text(p, 'CHOOSE THE CUBE'); skip_overlay(p)
+    for p in pages: p.locator('button.opt', has_text='MODERN').click()
+    for p in pages: wait_text(p, 'THE SUBJECTS HAVE CHOSEN')
+    pages[0].get_by_role('button', name='Proceed to format election').click()
+    for p in pages: wait_text(p, 'CHOOSE THE PROTOCOL'); skip_overlay(p)
+    for p in pages: p.locator('button.opt', has_text='SINGLE ELIMINATION').click()
+    for p in pages: wait_text(p, 'PROTOCOL SELECTED'); skip_overlay(p)
+    pages[0].get_by_role('button', name='Proceed to seating').click()
+    for p in pages: wait_text(p, 'SEATING IS FINAL')
+    pages[0].get_by_role('button', name='Begin draft sequence').click()
+    for p in pages: wait_text(p, 'HOLD TO TRANSMIT', 20000)
+    api(host2, {'type': 'hostSkipDraft', 'scope': 'draft'})
+    for p in pages: wait_text(p, 'SINGLE ELIMINATION', 20000); skip_overlay(p)
+    shot(host2, '18-elim-bracket')
+    by2 = {p.who: p for p in pages}
+    for _ in range(20):
+        s = state(host2)
+        if s['phase'] != 'ko': break
+        ms = [m for m in list((s['ko'].get('em') or {}).values()) + [s['ko'].get('final')] if m and m['status'] != 'completed']
+        if not ms: time.sleep(0.3); continue
+        m = ms[0]; pa = by2[m['a']]
+        if m['status'] == 'ready':
+            pa.locator('.panel.ko', has=pa.get_by_text(m['a'].upper())).get_by_role('button', name='Start match').first.click()
+            wait_text(pa, 'GAME 1')
+        top(pa, 'CONCEDE GAME'); wait_text(pa, 'TAP AGAIN'); top(pa, re.compile('TAP AGAIN'))
+        wait_text(pa, 'GAME 2')
+        top(pa, 'CONCEDE GAME'); wait_text(pa, 'TAP AGAIN'); top(pa, re.compile('TAP AGAIN'))
+        wait_text(pa, 'MATCH OVER'); confirm(pa)
+        if m['key'] == 'final': break           # the champion screen takes over
+        wait_text(pa, 'RESULT LOGGED')
+        pa.locator('.lc-over').get_by_role('button', name='Close').click()
+        shot(pa, '19-elim-after-' + m['key'])
+    for p in pages: wait_text(p, 'THE CUBE HAS CHOSEN ITS CHAMPION', 20000)
+    time.sleep(3); skip_overlay(host2); shot(host2, '20-elim-champion')
+    assert state(host2)['phase'] == 'champion'
 
     tel = json.loads(pages[0].evaluate("async () => JSON.stringify(await (await fetch('/__telemetry')).json())"))
     types = sorted(set(t['type'] for t in tel))

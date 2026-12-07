@@ -2,6 +2,7 @@
 import { useRef, useState } from 'react';
 import type { Action, EventState } from '../shared/engine';
 import { nameOf } from '../domain/profiles';
+import { koAll, koLabel } from '../shared/engine';
 
 function HoldButton({ label, onDone, disabled }: { label: string; onDone: () => void; disabled?: boolean }) {
   const [p, setP] = useState(0); const t = useRef<number | null>(null);
@@ -59,9 +60,9 @@ export function OperatorPanel({ s, me, act, busy, onClose }: { s: EventState; me
       {s.phase === 'ko' && s.ko && (
         <div className="panel col" style={{ gap: 8 }}>
           <span className="mono label">IMPOSE AN ELIMINATION WINNER</span>
-          {[...Object.values(s.ko.tb ?? {}), s.ko.sf1, s.ko.sf2, s.ko.final].map((m) => {
+          {koAll(s.ko).map((m) => {
             if (!m || m.status === 'completed') return null; const k = m.key;
-            return <Row key={k}><span className="mono" style={{ fontSize: 10, width: 52 }}>{k.toUpperCase()}</span>
+            return <Row key={k}><span className="mono" style={{ fontSize: 10, width: 72 }}>{koLabel(s, k)}</span>
               <Sm disabled={busy} onClick={() => act({ type: 'hostSetKo', key: k, winner: m.a })}>{nameOf(m.a)} wins</Sm>
               <Sm disabled={busy} onClick={() => act({ type: 'hostSetKo', key: k, winner: m.b })}>{nameOf(m.b)} wins</Sm></Row>;
           })}
@@ -71,7 +72,7 @@ export function OperatorPanel({ s, me, act, busy, onClose }: { s: EventState; me
         <div className="panel col" style={{ gap: 8 }}>
           <span className="mono label">TEST BOTS ({s.players.filter((p) => /^bot\d$/.test(p)).length})</span>
           <Row><Sm disabled={busy || s.players.length >= 10} onClick={() => act({ type: 'hostAddBot' })}>+ Add bot</Sm></Row>
-          <span className="mono note">Bots vote and pick instantly, counter-sign results against them and play bot-vs-bot matches alone. Remove them below.</span>
+          <span className="mono note">Bots vote and pick instantly, confirm results of their matches and play bot-vs-bot matches alone. Remove them below.</span>
         </div>
       )}
       {s.phase === 'lobby' && others.length > 0 && (
