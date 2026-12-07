@@ -251,19 +251,53 @@ function TvSeats({ s }: { s: EventState }) {
     </div>
   );
 }
+// Draft: the timer is the screen. It grows and turns from cyan to amber to red as the pick runs out;
+// at zero it blinks and waits (the draft never advances on its own). The Cube comments from amber on.
+// Thresholds scale with the pick: warn at min(30 s, 50 %), critical at min(10 s, 25 %).
 function TvDraft({ s, now }: { s: EventState; now: number }) {
   const d = s.draft; if (!d) return null;
-  const left = d.transferUntil ? 0 : d.deadline - now;
-  const done = s.seats.filter((p) => d.confirmed[p]).length;
+  const dur = Math.max(1000, d.durationMs ?? d.deadline - d.startedAt);
+  const waiting = now < d.startedAt, moving = !!d.transferUntil;
+  const left = moving ? 0 : waiting ? dur : d.deadline - now;
+  const pending = s.seats.filter((p) => !d.confirmed[p]);
+  const done = s.seats.length - pending.length;
+  const st: 'calm' | 'warn' | 'crit' | 'exp' = moving || waiting || !pending.length ? 'calm'
+    : left <= 0 ? 'exp' : left <= Math.min(10000, dur * 0.25) ? 'crit' : left <= Math.min(30000, dur * 0.5) ? 'warn' : 'calm';
+  const danger = st === 'crit' || st === 'exp';
+  const who = pending.map(nameOf);
+  const line = st === 'exp' ? 'The timer has expired. I will wait. I am very good at waiting.'
+    : st === 'crit' ? (pending.length === 1 ? `${who[0]} is still deciding. It has been noted.` : `${pending.length} subjects are still deciding. It has been noted.`)
+    : st === 'warn' ? 'Time is a finite resource. Some of you are spending it generously.' : '';
+  const arrow = dirLabel(d.pos.pack).startsWith('◀') ? '◀' : '▶';
   return (
-    <div className="tv-split">
-      <div className="tv-col">
+    <div className={`tv-draft ${st}`}>
+      {danger && <div className="tv-dr-veil" aria-hidden="true" />}
+      <div className="tv-dr-mid">
         <div className="tv-kicker">PACK {d.pos.pack}/3 · PICK {d.pos.pick}/15 · PASS {dirLabel(d.pos.pack)}</div>
-        <div className={`tv-timer ${left < 10000 && !d.transferUntil ? 'hot' : ''}`}>{d.transferUntil ? 'TRANSFER' : now < d.startedAt ? 'READY' : down(left)}</div>
-        <div className="tv-bar"><i style={{ width: `${(pickIndex(d.pos) / totalPicks()) * 100}%` }} /></div>
-        <div className="tv-note big">{done}/{s.players.length} INPUTS RECEIVED · NEXT: DECKBUILDING</div>
+        <div className="tv-dr-timer">{moving ? 'TRANSFER' : waiting ? 'READY' : down(left)}</div>
+        <div className="tv-bar"><i style={{ width: `${Math.max(0, Math.min(1, left / dur)) * 100}%` }} /></div>
+        <div className="tv-dr-status">{st === 'exp' ? `TIME EXPIRED · AWAITING ${who.join(', ')}` : `${done}/${s.seats.length} INPUTS RECEIVED · ${pickIndex(d.pos)}/${totalPicks()} · NEXT: DECKBUILDING`}</div>
+        {line && (
+          <div className="tv-cube" key={st}>
+            <div className="tv-eye" aria-hidden="true"><svg viewBox="0 0 26 12"><path d="M1 6 Q13 -2 25 6 Q13 14 1 6 Z" /><rect x="11" y="3" width="4" height="6" /></svg></div>
+            <div><small>▸ TX // THE CUBE</small><p>{line}</p></div>
+          </div>
+        )}
       </div>
-      <div className="tv-grid">{s.seats.map((p, i) => <div key={p} className="tv-player"><Face id={p} size={130} lit={!!d.confirmed[p]} dim={!d.confirmed[p]} /><b>{i + 1}. {nameOf(p)}</b></div>)}</div>
+      <div className="tv-dr-seats">
+        <span className="tv-dr-tag">SEATING<br />ORDER {arrow}</span>
+        <div className="tv-dr-row">
+          {s.seats.map((p, i) => {
+            const ok = !!d.confirmed[p];
+            return (
+              <div key={p} className={`tv-dr-seat ${ok ? 'ok' : 'wait'}`}>
+                <div className="tv-dr-p"><Face id={p} size={80} lit={!ok} dim={ok && danger} /><b>{nameOf(p)}</b><small>{ok ? 'IN' : danger ? 'AWAITING' : '···'}</small></div>
+                {i < s.seats.length - 1 && <span className="tv-dr-arrow" aria-hidden="true">{arrow}</span>}
+              </div>
+            );
+          })}
+        </div>
+      </div>
     </div>
   );
 }

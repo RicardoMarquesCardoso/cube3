@@ -99,6 +99,40 @@ body:has(.lc-over) .x3q,body:has(.lc-over) .x3r,body:has(.lc-over) .x3t,body:has
 .tv-moment{border:2px solid #F2D27A;padding:1.4vw;background:#0B1017e6}.tv-moment p{font-size:1.6vw;line-height:1.35;margin:.8vw 0 0;letter-spacing:.04em;color:#F2D27A}
 .tv-stats{display:flex;flex-direction:column;gap:.5vw}.tv-stats div{display:flex;flex-direction:column;gap:.15vw;padding:.55vw .8vw;border:1.5px solid #1C2633;background:#0B1017d8}
 .tv-stats span{font-family:ui-monospace,Menlo,monospace;font-size:.75vw;letter-spacing:.2em;color:var(--mute,#7D8A99)}.tv-stats b{font-size:1.15vw;letter-spacing:.05em}
+
+/* TV draft (07/12): centred timer that escalates cyan → amber → red; seats in a small strip at the bottom */
+.tv-draft{position:relative;height:100%;display:grid;grid-template-rows:1fr auto;gap:1vw;--a:#36E3FF;--glow:#36E3FF88}
+.tv-draft.warn{--a:#FFB020;--glow:#FFB020AA}.tv-draft.crit,.tv-draft.exp{--a:#FF2D2D;--glow:#FF2D2DDD}
+.tv-dr-veil{position:fixed;inset:0;pointer-events:none;z-index:0;box-shadow:inset 0 0 12vw #FF2D2D59;background:radial-gradient(55% 55% at 50% 45%,#FF2D2D26,transparent 70%),repeating-linear-gradient(0deg,#FF2D2D0D 0 2px,transparent 2px 5px)}
+.tv-dr-mid{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.6vw;min-height:0;text-align:center}
+.tv-draft .tv-kicker{font-size:1.55vw;letter-spacing:.32em}
+.tv-dr-timer{font-family:ui-monospace,Menlo,monospace;font-weight:800;line-height:1;letter-spacing:-.02em;font-variant-numeric:tabular-nums;color:var(--a);font-size:min(19.8vw,38vh);text-shadow:0 0 2vw var(--glow);transition:font-size .6s ease,color .4s}
+.tv-draft.warn .tv-dr-timer{font-size:min(21.9vw,42vh);text-shadow:0 0 3vw var(--glow);animation:tvjit 3s steps(1) infinite}
+.tv-draft.crit .tv-dr-timer{font-size:min(24.5vw,46vh);text-shadow:0 0 4.6vw var(--glow);animation:tvpulse 1s ease-in-out infinite}
+.tv-draft.exp .tv-dr-timer{font-size:min(24.5vw,46vh);text-shadow:0 0 4.6vw var(--glow);animation:tvblink 1s steps(1) infinite}
+.tv-draft .tv-bar{width:64vw;height:.6vw}.tv-draft .tv-bar i{box-shadow:0 0 .8vw var(--a);transition:width .25s linear}
+.tv-dr-status{margin-top:.6vw;font-family:ui-monospace,Menlo,monospace;font-size:1.35vw;letter-spacing:.24em;color:#C9D2DC}
+.tv-draft.warn .tv-dr-status,.tv-draft.crit .tv-dr-status,.tv-draft.exp .tv-dr-status{color:var(--a)}
+.tv-cube{margin-top:1vw;display:flex;gap:.9vw;align-items:center;max-width:64vw;text-align:left;animation:tvb .4s ease-out}
+.tv-eye{width:2.9vw;height:2.9vw;flex:none;border:2px solid #FF2D2D;display:grid;place-items:center;box-shadow:0 0 1vw #FF2D2D80}
+.tv-eye svg{width:1.9vw}.tv-eye path{fill:none;stroke:#FF2D2D;stroke-width:1.5}.tv-eye rect{fill:#FF2D2D}
+.tv-cube small{font-family:ui-monospace,Menlo,monospace;font-size:.75vw;letter-spacing:.2em;color:#FF6A6A}.tv-cube p{margin:.2vw 0 0;font-size:1.6vw;font-weight:600;color:#FFE9E9}
+.tv-dr-seats{display:flex;align-items:center;gap:1.4vw;padding-top:.9vw;border-top:1px solid #141B24}
+.tv-dr-tag{width:7vw;flex:none;font-family:ui-monospace,Menlo,monospace;font-size:.7vw;letter-spacing:.2em;line-height:1.6;color:#5E6B7A}
+.tv-dr-row{flex:1;display:flex;justify-content:center;align-items:flex-start;gap:.7vw;padding-right:7vw}
+.tv-dr-seat{display:flex;align-items:flex-start;gap:.7vw}
+.tv-dr-p{width:4.8vw;display:flex;flex-direction:column;align-items:center;gap:.3vw}
+.tv-dr-p .tv-face{width:4vw!important;height:4vw!important}
+.tv-dr-p b{font-size:.8vw;letter-spacing:.08em;white-space:nowrap}.tv-dr-p small{font-family:ui-monospace,Menlo,monospace;font-size:.58vw;letter-spacing:.18em;color:var(--a)}
+.tv-dr-seat.ok b{color:#7D8A99}.tv-dr-seat.ok small{color:#5E6B7A}.tv-dr-seat.ok .tv-face img{filter:grayscale(1) contrast(1.2) brightness(.7)}
+.tv-draft .tv-face.lit{border-color:var(--a);box-shadow:0 0 1vw var(--glow)}
+.tv-draft.crit .wait .tv-face,.tv-draft.exp .wait .tv-face{animation:tvring 1s ease-in-out infinite}
+.tv-dr-arrow{font-family:ui-monospace,Menlo,monospace;font-size:.85vw;color:#2A3442;margin-top:1.5vw}
+@keyframes tvpulse{0%,100%{transform:scale(1)}50%{transform:scale(1.035)}}
+@keyframes tvblink{0%,49%{opacity:1}50%,100%{opacity:.25}}
+@keyframes tvjit{0%,92%,100%{transform:translate(0,0)}94%{transform:translate(-.2vw,.05vw)}96%{transform:translate(.15vw,-.05vw)}}
+@keyframes tvring{0%,100%{box-shadow:0 0 .8vw #FF2D2D99}50%{box-shadow:0 0 2vw #FF2D2D}}
+@media (prefers-reduced-motion:reduce){.tv-dr-timer,.tv-draft .wait .tv-face{animation:none!important}}
 </style>
 </head>
 <body>
@@ -106,7 +140,7 @@ body:has(.lc-over) .x3q,body:has(.lc-over) .x3r,body:has(.lc-over) .x3t,body:has
 <script src="x3-lagrifa.js"></script>
 <script src="x3-marcelo.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js" crossorigin="anonymous"></script>
-<script src="app.js?v=3d5d71b1c1"></script>
+<script src="app.js?v=bc4cfd2d43"></script>
 <script src="x3-avatars.js"></script>
 <script src="x3-quotes.js"></script>
 </body>
