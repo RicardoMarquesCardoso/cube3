@@ -14,7 +14,6 @@ import { nameOf } from '../domain/profiles';
 export interface Line {
   key: string; at: number; text: string;
   /** how remarkable (1 = routine … 10 = the title); the recap's "moment of the night" is the highest */ weight: number;
-  /** spoken by the TV voice (special moments only) */ voice?: string;
 }
 type AnyMatch = Match | KoMatch;
 const N2 = (n: number) => String(n).padStart(2, '0');
@@ -29,8 +28,6 @@ const winnerOf = (m: AnyMatch): string | null => {
   if (isKo(m) && m.winner) return m.winner;
   const x = score(m); return x.a > x.b ? m.a : x.b > x.a ? m.b : null;
 };
-/** Title-case for the voice ("MARQUÊS" → "Marquês"). */
-const say = (id: string) => nameOf(id).toLowerCase().replace(/(^|[\s-])\p{L}/gu, (c) => c.toUpperCase());
 
 /** Every completed match of the event, oldest first. */
 export function completed(s: EventState): AnyMatch[] {
@@ -72,7 +69,13 @@ function matchLine(s: EventState, m: AnyMatch, before: Map<string, number> | nul
   return cands.sort((p, q) => q.weight - p.weight)[0];
 }
 
+const memo = new WeakMap<EventState, Line[]>();
+/** Cached per state object (the TV narrator compares consecutive states). */
 export function commentary(s: EventState): Line[] {
+  const hit = memo.get(s); if (hit) return hit;
+  const r = build(s); memo.set(s, r); return r;
+}
+function build(s: EventState): Line[] {
   const out: Line[] = [];
   const L = s.league;
   // league: points before each round (for upsets), round closings, clinches
@@ -110,14 +113,13 @@ export function commentary(s: EventState): Line[] {
     const g = m.games ?? [];
     if (g.length >= 2 && g[0].winner !== g[1].winner) {
       const fin = m.key === 'final';
-      out.push({ key: `sd:${m.key}`, at: g[1].endedAt, weight: fin ? 7 : 5, text: `SUDDEN DEATH // ${koLabel(s, m.key)}: ${nameOf(m.a)} AND ${nameOf(m.b)} GO TO GAME 3.`,
-        ...(fin ? { voice: `Sudden death. The final goes to game three.` } : {}) });
+      out.push({ key: `sd:${m.key}`, at: g[1].endedAt, weight: fin ? 7 : 5, text: `SUDDEN DEATH // ${koLabel(s, m.key)}: ${nameOf(m.a)} AND ${nameOf(m.b)} GO TO GAME 3.`});
     }
   }
   const f = s.ko?.final;
   if (f && f.a && f.b) {
     const prev = koAll(s.ko).filter((m) => m.key !== 'final' && m.status === 'completed').map(endOf);
-    out.push({ key: 'final', at: Math.max(0, ...prev) + 3, weight: 5, text: `THE FINAL IS SET // ${nameOf(f.a)} VS ${nameOf(f.b)}. ONE PLAYER WILL REMAIN.`, voice: `The final is set. ${say(f.a)} versus ${say(f.b)}.` });
+    out.push({ key: 'final', at: Math.max(0, ...prev) + 3, weight: 5, text: `THE FINAL IS SET // ${nameOf(f.a)} VS ${nameOf(f.b)}. ONE PLAYER WILL REMAIN.` });
   }
   // deckbuilding
   const dk = s.deck;
@@ -131,7 +133,7 @@ export function commentary(s: EventState): Line[] {
   }
   if (s.champion) {
     const at = Math.max(0, ...completed(s).map(endOf)) + 5;
-    out.push({ key: 'champ', at, weight: 10, text: `${nameOf(s.champion)} IS THE CHAMPION OF ${s.code} // ${s.cube ?? ''}`, voice: `The cube has chosen its champion. ${say(s.champion)}.` });
+    out.push({ key: 'champ', at, weight: 10, text: `${nameOf(s.champion)} IS THE CHAMPION OF ${s.code} // ${s.cube ?? ''}` });
   }
   return out.sort((a, b) => b.at - a.at || b.weight - a.weight);
 }
