@@ -767,3 +767,27 @@ test('the elimination draw and swiss round 1 are the same on phone and server', 
   const { swissPair } = await import('../src/domain/swiss');
   assert.deepEqual(swissPair(s.players, [], {}, again), s.league!.schedule[0]);
 });
+
+test('live ADV: matches in progress use their score and life totals', async () => {
+  const { gameChance, matchOutcome, advanceOdds } = await import('../src/domain/odds');
+  assert.equal(gameChance([20, 20]), 0.5);
+  assert.ok(gameChance([20, 5]) > 0.85 && gameChance([20, 5]) <= 0.95);
+  assert.equal(gameChance([0, 7]), 0.05);
+  const base = { id: 'r1t1', round: 1, table: 1, a: 'A', b: 'B' };
+  assert.deepEqual(matchOutcome({ ...base, status: 'ready' } as any), [0.25, 0.5, 0.25]);
+  // A won game 1, game 2 level → 50 % 2–0, 50 % 1–1, never 0–2
+  const g1 = [{ n: 1, winner: 'A', by: 'life', startedAt: 0, endedAt: 1 }];
+  assert.deepEqual(matchOutcome({ ...base, status: 'in_progress', games: g1 } as any), [0.5, 0.5, 0]);
+  // ... and B nearly dead in game 2 → 2–0 very likely
+  const o = matchOutcome({ ...base, status: 'in_progress', games: g1 } as any, { game: 2, life: [18, 2] });
+  assert.ok(o[0] > 0.9 && o[2] === 0);
+  // life totals of an older game are ignored
+  assert.deepEqual(matchOutcome({ ...base, status: 'in_progress', games: g1 } as any, { game: 1, life: [18, 2] }), [0.5, 0.5, 0]);
+  // whole table: 4 players, last round, A–B in progress with A 1–0 up and B at 2 life
+  const sched = [{ pairs: [['A', 'B'], ['C', 'D']] as [string, string][], bye: null }];
+  const ms: any[] = [{ ...base, status: 'in_progress', games: g1 }, { id: 'r1t2', round: 1, table: 2, a: 'C', b: 'D', status: 'ready' }];
+  const flat = advanceOdds(['A', 'B', 'C', 'D'], sched, ms, 2);
+  const live = advanceOdds(['A', 'B', 'C', 'D'], sched, ms, 2, { r1t1: { game: 2, life: [18, 2] } });
+  assert.ok(live.by.get('A')!.p >= flat.by.get('A')!.p, 'A up 1–0 with B at 2 life should not be worse off');
+  assert.ok(live.by.get('B')!.p < flat.by.get('B')!.p + 1e-9);
+});

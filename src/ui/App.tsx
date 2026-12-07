@@ -220,6 +220,10 @@ export function App() {
   }, [screen, s, me, busy]);
 
   const openCounter = (id: string) => setCounter(id);
+  // live ADV: life totals of every running match (only while a round-robin league is being played)
+  const [lives, setLives] = useState<net.EventLives>({});
+  const wantLives = screen === 'event' && !!snap && snap.state.phase === 'league' && snap.state.league?.kind !== 'swiss';
+  useEffect(() => { if (!wantLives || !snap) return; return net.watchEventLives(snap.id, setLives); }, [wantLives, snap?.id]); // eslint-disable-line
   // the match the console is showing (league round in play, or a knockout key)
   const consoleMatch: { m: ConsoleMatch; bestOf: 2 | 3 } | null = (() => {
     if (!counter || !s) return null;
@@ -237,7 +241,7 @@ export function App() {
   const integrity = Math.max(7, INTEGRITY[skin] - (Math.floor(now / 900) % 5));
   const fps = Math.max(3, 24 - stage * 4 - (Math.floor(now / 700) % 4));
   const log = screen === 'event' && s ? s.log.slice(0, 4) : localLog;
-  const ctx: Ctx | null = s ? { s, me, now, busy, myVote, act: (x) => void act(x), openCounter } : null;
+  const ctx: Ctx | null = s ? { s, me, now, busy, myVote, act: (x) => void act(x), openCounter, lives } : null;
   const isHost = !!s && !!me && s.host === me && s.phase !== 'champion' && s.phase !== 'cancelled';
   const linkLabel = link === 'live' ? 'LIVE' : link === 'polling' ? 'SYNC' : 'NO LINK';
 

@@ -156,6 +156,38 @@ export async function fetchLife(eventId: string, id: string): Promise<LifeSnap |
     return x ? { row: { game: x.game, life: x.life, curve: x.curve, t0: Number(x.t0) }, version: x.version } : null;
   } catch { return null; }
 }
+/** Life totals of every match of the event (for live ADV and the TV): match id → current game + totals. */
+export type EventLives = Record<string, { game: number; life: [number, number] }>;
+export async function fetchEventLives(eventId: string): Promise<EventLives | null> {
+  try {
+    const r = await fetch(`${LIVES}?event_id=eq.${encodeURIComponent(eventId)}&select=match_id,game,life`, { headers: H, cache: 'no-store' });
+    if (!r.ok) return null;
+    const rows = (await r.json()) as { match_id: string; game: number; life: [number, number] }[];
+    return Object.fromEntries(rows.map((x) => [x.match_id, { game: x.game, life: x.life }]));
+  } catch { return null; }
+}
+export function watchEventLives(eventId: string, onLives: (l: EventLives) => void): () => void {
+  let stopped = false, live = false, cur: EventLives = {};
+  const pull = async () => { const l = await fetchEventLives(eventId); if (!stopped && l) { cur = l; onLives(cur); } };
+  const sb = LOCAL_API ? null : supa();
+  let ch: Channel | null = null;
+  if (sb) {
+    try {
+      ch = sb.channel(`cube3lives:${eventId}`)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'cube3_lives', filter: `event_id=eq.${eventId}` },
+          (p: { new?: { match_id: string; game: number; life: [number, number] } }) => {
+            const n = p.new;
+            if (n && n.match_id && Array.isArray(n.life)) { cur = { ...cur, [n.match_id]: { game: n.game, life: n.life } }; onLives(cur); }
+          })
+        .subscribe((status: string) => { live = status === 'SUBSCRIBED'; if (live) void pull(); });
+    } catch { ch = null; }
+  }
+  void pull();
+  let t = 0;
+  const loop = () => { if (stopped) return; void pull(); t = window.setTimeout(loop, live ? 20000 : 4000); };
+  t = window.setTimeout(loop, 4000);
+  return () => { stopped = true; clearTimeout(t); if (sb && ch) try { sb.removeChannel(ch); } catch { /* ignore */ } };
+}
 /** Follows one match's life row (Realtime, with polling as a safety net). */
 export function watchLife(eventId: string, id: string, onSnap: (s: LifeSnap) => void): () => void {
   let stopped = false, live = false;

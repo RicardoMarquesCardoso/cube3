@@ -3,7 +3,7 @@ import type { Action, EventState } from '../shared/engine';
 import { ROSTER, nameOf } from '../domain/profiles';
 import { DEFAULT_DRAFT as D, cardsLeft, pickIndex, totalPicks, dirLabel } from '../domain/draft';
 import { standings, Match } from '../domain/league';
-import { advanceOdds, oddsLabel } from '../domain/odds';
+import { advanceOdds, oddsLabel, LiveLife } from '../domain/odds';
 import { KoMatch } from '../domain/knockout';
 import { FORMATS, CUBES, describeFormat, formatName, cutSize, cutFor, formatGuide, tiebreakShort, MIN_PLAYERS, MAX_PLAYERS, CARDS_PER_PLAYER, FormatId } from '../domain/event';
 import { rankRows, totalRounds, koLabel } from '../shared/engine';
@@ -18,6 +18,7 @@ const HOLD_MS = 700;
 export interface Ctx {
   s: EventState; me: string | null; now: number; busy: boolean; myVote: string | null;
   act: (a: Action) => void; openCounter: (id: string) => void;
+  /** life totals of every running match (live ADV) */ lives?: Record<string, LiveLife>;
 }
 
 export function Avatar({ id, on, size, className = '' }: { id: string | null | undefined; on?: boolean; size?: number; className?: string }) {
@@ -410,11 +411,12 @@ function MatchCard({ m, me, now, act, busy, openCounter }: { m: Match } & Pick<C
     </div>
   );
 }
-export function Standings({ s, me }: { s: EventState; me: string | null }) {
+export function Standings({ s, me, lives }: { s: EventState; me: string | null; lives?: Record<string, LiveLife> }) {
   const f = s.format ?? 'champions', L = s.league, swiss = L?.kind === 'swiss';
   const cut = Math.max(1, cutFor(f, s.players.length));
   const rows = rankRows(s);
-  const odds = L && !swiss ? advanceOdds(s.players, L.schedule, L.matches, cut) : null;
+  const odds = L && !swiss ? advanceOdds(s.players, L.schedule, L.matches, cut, lives ?? {}) : null;
+  const liveNow = !!L && L.matches.some((m) => m.status === 'in_progress' || m.status === 'awaiting_confirmation');
   return (
     <div className="panel col" style={{ gap: 2, padding: '10px 12px' }}>
       <div className="std head mono"><span>#</span><span>SUBJECT</span><span>P</span><span>W</span><span>D</span><span>L</span><span className="r">PTS</span>
@@ -431,7 +433,7 @@ export function Standings({ s, me }: { s: EventState; me: string | null }) {
         );
       })}
       <span className="mono x3note">{`TIEBREAK // ${tiebreakShort(f)}`}</span>
-      {odds && <span className="mono x3note">{`ADV // CHANCE TO MAKE TOP ${cut} IF EVERY GAME IS 50/50 // ${odds.exact ? 'EXACT' : 'SIMULATED x20K'}`}</span>}
+      {odds && <span className="mono x3note">{`ADV // CHANCE TO MAKE TOP ${cut}${liveNow ? ' // LIVE: MATCHES IN PROGRESS USE THEIR SCORE AND LIFE TOTALS' : ''} // FUTURE GAMES 50/50 // ${odds.exact ? 'EXACT' : 'SIMULATED x20K'}`}</span>}
       {swiss && <span className="mono x3note">{'BH // BUCHHOLZ: SUM OF THE POINTS OF EVERY OPPONENT YOU PLAYED'}</span>}
     </div>
   );
@@ -489,7 +491,7 @@ export function League(c: Ctx) {
           <span style={{ color: 'var(--dim)' }}>BYE // {nameOf(bye)}</span><span className="st" style={{ color: 'var(--dim)' }}>{swiss ? '2–0 WIN' : 'NO MATCH'}</span>
         </div>
       )}
-      <Standings s={s} me={me} />
+      <Standings s={s} me={me} lives={c.lives} />
       {me && s.players.includes(me) && (
         <button className="btn solid" disabled={!done || busy} onClick={() => act({ type: 'nextRound' })}>
           {done ? (last ? (cut === 1 ? 'Decide the champion' : `Lock top ${cut}`) : `Advance to round ${n + 1}`) : 'Round in progress'}

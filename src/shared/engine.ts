@@ -432,10 +432,10 @@ function finalize(s: EventState, ref: Ref, m: AnyMatch, score: Score, ctx: Ctx, 
   if ('key' in m) {
     const winner = score.a > score.b ? m.a : m.b, loser = winner === m.a ? m.b : m.a;
     const k: KoMatch = { ...(done as KoMatch), winner, scoreLabel: `${score.a}–${score.b}`, pending: undefined, reportedBy: undefined, resumeTo: undefined };
-    tel.push({ type: 'match_completed', data: { match: m.key, a: score.a, b: score.b, how } });
+    tel.push({ type: 'match_completed', data: { match: m.key, a: score.a, b: score.b, how, ms: m.startedAt ? ctx.now - m.startedAt : null, games: (m.games ?? []).length, byLife: (m.games ?? []).filter((g) => g.by === 'life').length, manual: !!m.manual, a_id: m.a, b_id: m.b } });
     koPut(s, k, ctx, tel, `${ref.label} // ${nameOf(m.a)} ${score.a}–${score.b} ${nameOf(m.b)} — ${how}. SUBJECT ${nameOf(loser)} ${m.key.startsWith('po') ? 'OUT OF THE TIEBREAK' : 'DECOMMISSIONED'}`);
   } else {
-    tel.push({ type: 'match_completed', data: { match: (m as Match).id, a: score.a, b: score.b, how } });
+    tel.push({ type: 'match_completed', data: { match: (m as Match).id, a: score.a, b: score.b, how, ms: m.startedAt ? ctx.now - m.startedAt : null, games: (m.games ?? []).length, byLife: (m.games ?? []).filter((g) => g.by === 'life').length, manual: !!m.manual, a_id: m.a, b_id: m.b } });
     putMatch(s, done as Match);
     log(s, `${ref.label} // ${nameOf(m.a)} ${score.a}–${score.b} ${nameOf(m.b)} — ${how}`);
   }

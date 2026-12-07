@@ -163,7 +163,18 @@ with sync_playwright() as pw:
             shot(b, '11-console-synced')
         top(a, 'Minus 5'); top(a, 'Minus 5')
         wait_text(a, 'END GAME 1?')
-        if two: shot(a, '11b-end-game-prompt')
+        if two:
+            shot(a, '11b-end-game-prompt')
+            other = [p for p in pages if p not in (a, b)][0]
+            wait_text(other, 'LIVE: MATCHES IN PROGRESS')
+            row = other.locator('.std.mono', has_text=m['a'].upper()).first
+            for _ in range(40):
+                adv = row.locator('span').last.inner_text()
+                if adv not in ('50%', ''): break
+                other.wait_for_timeout(250)
+            print('live ADV for', m['a'], 'with opponent at 0 life:', adv)
+            assert adv != '50%', 'ADV should move with the life totals of the game in progress'
+            shot(other, '11d-live-adv')
         a.locator('.lc-prompt').get_by_role('button', name='End game').click()
         wait_text(a, 'GAME 2 · 1–0')
         top(a, 'CONCEDE GAME'); top(a, re.compile('TAP AGAIN'))   # b concedes game 2 → 2–0
