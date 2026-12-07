@@ -64,6 +64,7 @@ with sync_playwright() as pw:
     phone.screenshot(path=f'{SHOTS}/tv-00-ops-link.png')
     phone.get_by_role('button', name='Close').first.click()
     wait_text(tv, 'SUBJECTS ROUTED TO LOBBY', 10000)
+    assert tv.locator('svg.tv-qr').count() == 1 and 'SCAN TO JOIN' in tv.locator('.tv-main').inner_text()
     tv.screenshot(path=f'{SHOTS}/tv-02-lobby.png')
 
     def vote(choice):   # bots vote at random: wait out runoffs and 'the cube decides'
@@ -87,37 +88,45 @@ with sync_playwright() as pw:
     act(phone, {'type': 'deckReady', 'ready': True})
 
     # league: play the operator's table live, with life totals, while bots finish theirs
-    wait_text(tv, 'ROUND 1/', 10000)
-    s = state(phone)
-    for _ in range(12):
+    time.sleep(1); s = state(phone)
+    if s['phase'] == 'league': wait_text(tv, 'ROUND 1/', 10000)
+    for _ in range(12 if s['phase'] == 'league' else 0):   # single elimination (bots vote at random) has no league
         L = s['league']; cur = [m for m in L['matches'] if m['round'] == L['round'] + 1]
         mine = [m for m in cur if 'gui' in (m['a'], m['b'])]
         for m in mine:
             act(phone, {'type': 'matchStart', 'id': m['id']})
             side = 0 if m['a'] == 'gui' else 1
-            r = post(phone, {'op': 'life', 'id': m['id'], 'game': 1, 'ops': [{'side': 1 - side, 'd': -14}, {'side': side, 'd': -6}]})
-            assert r.get('ok'), r
+            steps = [(-3, 0), (-2, -4), (-6, -1), (-3, -1)] if L['round'] == 0 else [(-14, -6)]
+            for k, (dop, dme) in enumerate(steps):
+                r = post(phone, {'op': 'life', 'id': m['id'], 'game': 1, 'ops': [{'side': 1 - side, 'd': dop}, {'side': side, 'd': dme}]})
+                assert r.get('ok'), r
+                if k < len(steps) - 1: time.sleep(3.2)
             if L['round'] == 0:
-                time.sleep(4.5); tv.screenshot(path=f'{SHOTS}/tv-07-league-live.png')
+                time.sleep(4.5)
+                assert tv.locator('svg.tv-curve').count() >= 1, 'life curve on the running table'
+                tv.screenshot(path=f'{SHOTS}/tv-07-league-live.png')
             act(phone, {'type': 'gameEnd', 'id': m['id'], 'loser': m['b'] if side == 0 else m['a']})
             act(phone, {'type': 'gameEnd', 'id': m['id'], 'loser': m['b'] if side == 0 else m['a']})
         s = state(phone)
         if s['phase'] != 'league': break
         s = act(phone, {'type': 'nextRound'})
         if s['phase'] != 'league': break
-    wait_text(tv, 'ONE PLAYER WILL REMAIN', 10000)
-    time.sleep(3.5); tv.screenshot(path=f'{SHOTS}/tv-08-knockout.png')
+    if state(phone)['phase'] == 'ko':   # bots vote at random: plain swiss has no knockout
+        wait_text(tv, 'ONE PLAYER WILL REMAIN', 10000)
+        time.sleep(3.5); tv.screenshot(path=f'{SHOTS}/tv-08-knockout.png')
+    assert 'COMMENTARY' in tv.locator('.tv-ticker').inner_text(), tv.locator('.tv-ticker').inner_text()
     for _ in range(20):
         s = state(phone)
         if s['phase'] != 'ko': break
-        ms = [m for m in list((s['ko'].get('tb') or {}).values()) + [s['ko'].get('sf1'), s['ko'].get('sf2'), s['ko'].get('final')] if m and m['status'] != 'completed']
+        ms = [m for m in list((s['ko'].get('tb') or {}).values()) + list((s['ko'].get('em') or {}).values()) + [s['ko'].get('sf1'), s['ko'].get('sf2'), s['ko'].get('final')] if m and m['status'] != 'completed']
         if not ms: break
         m = ms[0]
         if m['status'] == 'ready': act(phone, {'type': 'matchStart', 'id': m['key']})
         act(phone, {'type': 'gameEnd', 'id': m['key'], 'loser': m['b']})
         act(phone, {'type': 'gameEnd', 'id': m['key'], 'loser': m['a']})
         if m['key'] == 'final':
-            post(phone, {'op': 'life', 'id': 'final', 'game': 3, 'ops': [{'side': 0, 'd': -17}, {'side': 1, 'd': -8}]})
+            for dA, dB in [(-4, -2), (-5, -3), (-8, -3)]:
+                post(phone, {'op': 'life', 'id': 'final', 'game': 3, 'ops': [{'side': 0, 'd': dA}, {'side': 1, 'd': dB}]}); time.sleep(3.2)
             for k in range(12):
                 txt = tv.locator('.tv-main').inner_text().replace('\n', ' ')[:160]
                 print(f't+{k*0.5:.1f}s server v{state(phone).get("v")} TV:', txt)
@@ -131,5 +140,8 @@ with sync_playwright() as pw:
         if cur and cur['status'] == 'awaiting_confirmation': act(phone, {'type': 'matchConfirm', 'id': m['key']})
     wait_text(tv, 'THE CUBE HAS CHOSEN ITS CHAMPION', 15000)
     time.sleep(4); tv.screenshot(path=f'{SHOTS}/tv-10-champion.png')
+    tv.locator('.tv-recap').wait_for(timeout=40000)
+    assert 'MOMENT OF THE NIGHT' in tv.locator('.tv-main').inner_text()
+    time.sleep(1); tv.screenshot(path=f'{SHOTS}/tv-11-recap.png')
     print('page errors:', errors or 'none')
     browser.close()

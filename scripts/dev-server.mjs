@@ -42,7 +42,7 @@ createServer(async (req, res) => {
   if (url.pathname === '/lives') {
     const ev = (url.searchParams.get('event_id') || '').replace(/^eq\./, '');
     if (ev) {
-      const rows = [...store.lives.entries()].filter(([k]) => k.startsWith(ev + ':')).map(([k, r]) => ({ match_id: k.slice(ev.length + 1), game: r.row.game, life: r.row.life }));
+      const rows = [...store.lives.entries()].filter(([k]) => k.startsWith(ev + ':')).map(([k, r]) => ({ match_id: k.slice(ev.length + 1), game: r.row.game, life: r.row.life, curve: r.row.curve }));
       res.writeHead(200, { ...cors, 'Content-Type': 'application/json' }); return res.end(JSON.stringify(rows));
     }
     const key = (url.searchParams.get('key') || '').replace(/^eq\./, '');

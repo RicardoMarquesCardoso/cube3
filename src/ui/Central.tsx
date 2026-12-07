@@ -12,6 +12,48 @@ import { dirLabel, pickIndex, totalPicks } from '../domain/draft';
 import type { Match } from '../domain/league';
 import type { SwissStanding } from '../domain/swiss';
 import { photoOf, tone, Background } from './Fx';
+import { qrMatrix, qrPath } from '../domain/qr';
+import { commentary, recap, Line } from '../shared/commentary';
+
+/** The app's own address (no #central), so phones scanning the TV land on the app. */
+const appUrl = () => { try { return `${location.origin}${location.pathname}${location.search}`; } catch { return 'https://ricardomarquescardoso.github.io/cube3/'; } };
+function Qr({ text, size }: { text: string; size: string }) {
+  const q = useMemo(() => { try { return qrPath(qrMatrix(text)); } catch { return null; } }, [text]);
+  if (!q) return null;
+  return (
+    <svg className="tv-qr" viewBox={`0 0 ${q.size} ${q.size}`} style={{ width: size, height: size }} role="img" aria-label={`QR code for ${text}`} shapeRendering="crispEdges">
+      <rect width={q.size} height={q.size} fill="#fff" /><path d={q.d} fill="#05070a" />
+    </svg>
+  );
+}
+/** Life curve of the game in progress: [seconds, life a, life b]. */
+function TvCurve({ curve, tall }: { curve: [number, number, number][]; tall?: boolean }) {
+  if (curve.length < 2) return null;
+  const T = Math.max(60, curve[curve.length - 1][0]), top = Math.max(20, ...curve.flatMap((p) => [p[1], p[2]])), lo = Math.min(0, ...curve.flatMap((p) => [p[1], p[2]]));
+  const X = (t: number) => (t / T) * 100, Y = (v: number) => 38 - ((v - lo) / (top - lo || 1)) * 36;
+  const pts = (k: 1 | 2) => curve.map((p, i) => `${i ? 'L' : 'M'}${X(p[0]).toFixed(2)} ${Y(p[k]).toFixed(2)}`).join('') + `L100 ${Y(curve[curve.length - 1][k]).toFixed(2)}`;
+  return (
+    <svg className={`tv-curve ${tall ? 'tall' : ''}`} viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true">
+      <line x1="0" x2="100" y1={Y(0)} y2={Y(0)} className="z" /><line x1="0" x2="100" y1={Y(20)} y2={Y(20)} className="g" />
+      <path d={pts(1)} className="a" /><path d={pts(2)} className="b" />
+    </svg>
+  );
+}
+/** Browser voice for special moments only (opening, draft, play, final, champion). */
+function speak(text: string) {
+  try {
+    const sy = window.speechSynthesis; if (!sy) return;
+    const u = new SpeechSynthesisUtterance(text);
+    const vs = sy.getVoices(), v = vs.find((x) => x.lang === 'en-GB' && /male|daniel|arthur|george/i.test(x.name)) ?? vs.find((x) => x.lang === 'en-GB') ?? vs.find((x) => x.lang.startsWith('en'));
+    if (v) u.voice = v;
+    u.lang = 'en-GB'; u.rate = 0.92; u.pitch = 0.7; u.volume = 1;
+    sy.speak(u);
+  } catch { /* no voice on this browser */ }
+}
+const PHASE_VOICE: Record<string, string> = {
+  vote: 'Protocol open. Choose your cube.', draft: 'Draft sequence initiated.', deckbuilding: 'Draft complete. Build your deck.',
+  league: 'Tournament protocol active.', ko: 'Elimination protocol engaged. One player will remain.',
+};
 
 const ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 function myCode(): string {
@@ -47,6 +89,9 @@ export function Central() {
   const [, tick] = useState(0);
   const played = useRef(0), announced = useRef(0);
   const [banner, setBanner] = useState<{ text: string; until: number } | null>(null);
+  const [voice, setVoice] = useState(true);
+  const spoken = useRef<Set<string> | null>(null), lastPhase = useRef<string | null>(null);
+  const lines = useMemo<Line[]>(() => (snap ? commentary(snap.state) : []), [snap]);
 
   // clock: keep in step with the server
   useEffect(() => { void net.ping(); const t = setInterval(() => void net.ping(), 60000); return () => clearInterval(t); }, []);
@@ -84,6 +129,16 @@ export function Central() {
       if (s.announce.until > net.now()) setBanner({ text: s.announce.text, until: Math.max(s.announce.until, net.now() + 3500) });
     }
   }, [snap, sound]);
+  // voice: phase changes and the commentary lines marked for it; never the backlog present when the TV linked
+  useEffect(() => {
+    const s = snap?.state; if (!s) return;
+    const say: string[] = [];
+    if (lastPhase.current && lastPhase.current !== s.phase && PHASE_VOICE[s.phase] && !(s.phase === 'ko' && lastPhase.current === 'league' && s.format === 'swiss')) say.push(PHASE_VOICE[s.phase]);
+    lastPhase.current = s.phase;
+    if (!spoken.current) spoken.current = new Set(lines.filter((l) => l.voice).map((l) => l.key));
+    for (const l of [...lines].reverse()) if (l.voice && !spoken.current.has(l.key)) { spoken.current.add(l.key); say.push(l.voice); }
+    if (sound && voice) for (const t of say) speak(t);
+  }, [snap, lines, sound, voice]);
 
   const now = net.now();
   const s = snap ? advance(snap.state, now) : null;
@@ -114,22 +169,31 @@ export function Central() {
         <div className="tv-meta">{s.code} · {s.cube ?? '—'} · {s.format ? formatName(f) : 'FORMAT PENDING'} · {s.players.length} SUBJECTS</div>
         <div className={`tv-pill ${link}`}>{PHASE[s.phase] ?? s.phase}</div>
         <div className="tv-clock">{new Date(now).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</div>
-        {!sound && <button className="tv-sound" onClick={() => { setSound(true); tone(440, 0.2, 'sine'); }}>CLICK TO ENABLE SOUND</button>}
+        {!sound && <button className="tv-sound" onClick={() => { setSound(true); tone(440, 0.2, 'sine'); try { window.speechSynthesis?.getVoices(); } catch { /* ignore */ } }}>CLICK TO ENABLE SOUND</button>}
+        {sound && <button className="tv-sound off" onClick={() => setVoice((x) => !x)} aria-pressed={voice}>VOICE {voice ? 'ON' : 'OFF'}</button>}
       </header>
       <main className="tv-main">
-        {s.phase === 'lobby' && <TvLobby s={s} />}
+        {s.phase === 'lobby' && <TvLobby s={s} url={appUrl()} />}
         {s.phase === 'vote' && <TvVote s={s} now={now} />}
         {s.phase === 'seating' && <TvSeats s={s} />}
         {s.phase === 'draft' && <TvDraft s={s} now={now} />}
         {s.phase === 'deckbuilding' && <TvDeck s={s} now={now} />}
         {s.phase === 'league' && <TvLeague s={s} now={now} lives={lives} />}
         {s.phase === 'ko' && <TvKo s={s} now={now} lives={lives} />}
-        {s.phase === 'champion' && <TvChampion s={s} />}
+        {s.phase === 'champion' && <TvEnd s={s} now={now} lines={lines} />}
         {s.phase === 'cancelled' && <div className="tv-center"><h1>PROTOCOL TERMINATED.</h1></div>}
       </main>
       <footer className="tv-ticker" aria-live="polite">
-        <span className="tv-tag">LIVE FEED</span>
-        <div className="tv-lines">{s.log.slice(0, 4).map((l, i) => <span key={`${i}${l}`} className={i === 0 ? 'new' : ''}>{l}</span>)}</div>
+        {(() => {
+          const fresh = lines.filter((l) => now - l.at < 15 * 60000).slice(0, 3);
+          return <>
+            <span className="tv-tag">{fresh.length ? 'COMMENTARY' : 'LIVE FEED'}</span>
+            <div className="tv-lines">
+              {fresh.map((l, i) => <span key={l.key} className={`cm ${i === 0 && now - l.at < 90000 ? 'new' : ''}`}>{l.text}</span>)}
+              {s.log.slice(0, 4 - fresh.length).map((l, i) => <span key={`${i}${l}`} className={!fresh.length && i === 0 ? 'new' : ''}>{l}</span>)}
+            </div>
+          </>;
+        })()}
       </footer>
       {banner && banner.until > now && <div className="tv-banner"><div>{banner.text}</div></div>}
     </div>
@@ -137,14 +201,21 @@ export function Central() {
 }
 
 // ───────── phases ─────────
-function TvLobby({ s }: { s: EventState }) {
+function TvLobby({ s, url }: { s: EventState; url: string }) {
   return (
-    <div className="tv-col">
-      <h1>SUBJECTS ROUTED TO LOBBY</h1>
-      <div className="tv-grid">{s.players.map((p) => (
-        <div key={p} className="tv-player"><Face id={p} size={170} lit /><b>{nameOf(p)}</b>{p === s.host && <small>OPERATOR</small>}</div>
-      ))}</div>
-      <div className="tv-note big">JOIN AT ricardomarquescardoso.github.io/cube3 · {s.players.length}/10 · MINIMUM 4</div>
+    <div className="tv-split lobby">
+      <div className="tv-col">
+        <h1>SUBJECTS ROUTED TO LOBBY</h1>
+        <div className="tv-grid">{s.players.map((p) => (
+          <div key={p} className="tv-player"><Face id={p} size={150} lit /><b>{nameOf(p)}</b>{p === s.host && <small>OPERATOR</small>}</div>
+        ))}</div>
+        <div className="tv-note big">{s.players.length}/10 SUBJECTS · MINIMUM 4 · THE OPERATOR STARTS THE ELECTION</div>
+      </div>
+      <div className="tv-join">
+        <div className="tv-kicker">SCAN TO JOIN</div>
+        <Qr text={url} size="22vw" />
+        <div className="tv-note big">{url.replace(/^https?:\/\//, '').replace(/\/$/, '')}</div>
+      </div>
     </div>
   );
 }
@@ -214,8 +285,8 @@ function TvDeck({ s, now }: { s: EventState; now: number }) {
   );
 }
 
-/** One table: both players, games score, life totals of the game in progress. */
-function TvTable({ label, m, live, now, feature }: { label: string; m: Match | KoMatch; live?: { game: number; life: [number, number] }; now: number; feature?: boolean }) {
+/** One table: both players, games score, life totals and life curve of the game in progress. */
+function TvTable({ label, m, live, now, feature }: { label: string; m: Match | KoMatch; live?: net.EventLives[string]; now: number; feature?: boolean }) {
   const g = m.games ?? [], wa = g.filter((x) => x.winner === m.a).length, wb = g.filter((x) => x.winner === m.b).length;
   const n = g.length + 1, running = m.status === 'in_progress';
   const life = running && live && live.game === n ? live.life : null;
@@ -230,6 +301,7 @@ function TvTable({ label, m, live, now, feature }: { label: string; m: Match | K
         <div className="tv-score">{score}</div>
         <div className={`tv-side r ${winner === m.a ? 'lose' : ''}`}>{life && <em className={life[1] <= 5 ? 'low' : ''}>{life[1]}</em>}<b>{nameOf(m.b)}</b><Face id={m.b} size={feature ? 120 : 78} lit={running || winner === m.b} /></div>
       </div>
+      {life && live?.curve && <TvCurve curve={live.curve} tall={feature} />}
     </div>
   );
 }
@@ -267,7 +339,8 @@ function TvLeague({ s, now, lives }: { s: EventState; now: number; lives: net.Ev
 function TvKo({ s, now, lives }: { s: EventState; now: number; lives: net.EventLives }) {
   const k = s.ko!, all = koAll(k);
   const live = all.filter((m) => m.status === 'in_progress');
-  const feature = live.find((m) => (m.games?.length ?? 0) === 2) ?? (k.final && k.final.status !== 'completed' ? k.final : live[0]);
+  const feature = live.find((m) => (m.games?.length ?? 0) === 2) ?? (k.final && k.final.status !== 'completed' ? k.final : live[0])
+    ?? all.find((m) => m.status === 'ready' || m.status === 'awaiting_confirmation');
   let groups: { title: string; ms: KoMatch[] }[];
   if (k.el) {
     groups = Array.from({ length: k.el.rounds }, (_, i) => i + 1).map((r) => ({
@@ -293,6 +366,35 @@ function TvKo({ s, now, lives }: { s: EventState; now: number; lives: net.EventL
           {g.ms.map((m) => <TvTable key={m.key} label={koLabel(s, m.key)} m={m} live={lives[m.key]} now={now} />)}
         </div>
       ))}</div>
+    </div>
+  );
+}
+/** End of the event: the champion first, then it alternates with the recap. */
+function TvEnd({ s, now, lines }: { s: EventState; now: number; lines: Line[] }) {
+  const at = lines.find((l) => l.key === 'champ')?.at ?? now, t = now - at;
+  const champ = t < 30000 || Math.floor((t - 30000) / 30000) % 3 === 2;
+  return champ ? <TvChampion s={s} /> : <TvRecap s={s} />;
+}
+function TvRecap({ s }: { s: EventState }) {
+  const r = useMemo(() => recap(s), [s]);
+  return (
+    <div className="tv-recap">
+      <div className="tv-col">
+        <div className="tv-kicker">FINAL ORDER // {s.code}</div>
+        <div className="tv-order">{r.order.map((o) => (
+          <div key={o.id} className={`tv-ord ${o.place === 1 ? 'gold' : ''}`}><span>{o.place}</span><Face id={o.id} size={44} lit={o.place <= 2} /><b>{nameOf(o.id)}</b><small>{o.note}</small></div>
+        ))}</div>
+      </div>
+      <div className="tv-col">
+        <div className="tv-kicker">THE CHAMPION&apos;S ROUTE</div>
+        <div className="tv-route">{r.route.map((x, i) => (
+          <div key={i} className={`tv-rt ${x.won ? 'w' : x.won === false ? 'l' : 'd'}`}><span>{x.label}</span><Face id={x.opp} size={40} /><b>{nameOf(x.opp)}</b><em>{x.score}</em></div>
+        ))}</div>
+      </div>
+      <div className="tv-col">
+        {r.moment && <div className="tv-moment"><div className="tv-kicker">MOMENT OF THE NIGHT</div><p>{r.moment.text}</p></div>}
+        <div className="tv-stats">{r.stats.map((x) => <div key={x.k}><span>{x.k}</span><b>{x.v}</b></div>)}</div>
+      </div>
     </div>
   );
 }

@@ -157,13 +157,13 @@ export async function fetchLife(eventId: string, id: string): Promise<LifeSnap |
   } catch { return null; }
 }
 /** Life totals of every match of the event (for live ADV and the TV): match id → current game + totals. */
-export type EventLives = Record<string, { game: number; life: [number, number] }>;
+export type EventLives = Record<string, { game: number; life: [number, number]; curve?: [number, number, number][] }>;
 export async function fetchEventLives(eventId: string): Promise<EventLives | null> {
   try {
-    const r = await fetch(`${LIVES}?event_id=eq.${encodeURIComponent(eventId)}&select=match_id,game,life`, { headers: H, cache: 'no-store' });
+    const r = await fetch(`${LIVES}?event_id=eq.${encodeURIComponent(eventId)}&select=match_id,game,life,curve`, { headers: H, cache: 'no-store' });
     if (!r.ok) return null;
-    const rows = (await r.json()) as { match_id: string; game: number; life: [number, number] }[];
-    return Object.fromEntries(rows.map((x) => [x.match_id, { game: x.game, life: x.life }]));
+    const rows = (await r.json()) as { match_id: string; game: number; life: [number, number]; curve?: [number, number, number][] }[];
+    return Object.fromEntries(rows.map((x) => [x.match_id, { game: x.game, life: x.life, curve: x.curve }]));
   } catch { return null; }
 }
 export function watchEventLives(eventId: string, onLives: (l: EventLives) => void): () => void {
@@ -175,9 +175,9 @@ export function watchEventLives(eventId: string, onLives: (l: EventLives) => voi
     try {
       ch = sb.channel(`cube3lives:${eventId}`)
         .on('postgres_changes', { event: '*', schema: 'public', table: 'cube3_lives', filter: `event_id=eq.${eventId}` },
-          (p: { new?: { match_id: string; game: number; life: [number, number] } }) => {
+          (p: { new?: { match_id: string; game: number; life: [number, number]; curve?: [number, number, number][] } }) => {
             const n = p.new;
-            if (n && n.match_id && Array.isArray(n.life)) { cur = { ...cur, [n.match_id]: { game: n.game, life: n.life } }; onLives(cur); }
+            if (n && n.match_id && Array.isArray(n.life)) { cur = { ...cur, [n.match_id]: { game: n.game, life: n.life, curve: n.curve } }; onLives(cur); }
           })
         .subscribe((status: string) => { live = status === 'SUBSCRIBED'; if (live) void pull(); });
     } catch { ch = null; }

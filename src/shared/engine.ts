@@ -20,7 +20,7 @@ export const STALE_MS = 12 * 3600 * 1000;
 
 export type Phase = 'lobby' | 'vote' | 'seating' | 'draft' | 'deckbuilding' | 'league' | 'ko' | 'champion' | 'cancelled';
 /** Deckbuilding has no time limit: the clock only counts up. It ends when everyone is ready (or the operator starts play). */
-export interface DeckState { startedAt: number; ready: Record<string, number> }
+export interface DeckState { startedAt: number; ready: Record<string, number>; /** when play started */ endedAt?: number; forced?: boolean }
 export interface Fx { id: number; f: number; d: number; type: string }
 export interface Announce { seq: number; text: string; until: number }
 export interface VoteState {
@@ -160,6 +160,7 @@ function startDeckbuilding(s: EventState, now: number, tel: Tel[]) {
 }
 function endDeckbuilding(s: EventState, now: number, tel: Tel[], forced: boolean) {
   const dk = s.deck!;
+  s.deck = { ...dk, endedAt: now, forced };
   tel.push({ type: 'deckbuilding_completed', data: { ms: now - dk.startedAt, forced, ready: Object.keys(dk.ready).length } });
   log(s, forced ? `OPERATOR OVERRIDE \u2014 PLAY STARTS // DECKBUILDING ${mmss(now - dk.startedAt)}` : `ALL DECKS LOCKED // DECKBUILDING ${mmss(now - dk.startedAt)}`);
   startLeague(s, now, tel);
