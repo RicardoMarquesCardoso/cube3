@@ -94,7 +94,7 @@ function useRecent(life: [number, number]) {
 }
 
 // ───────── pieces ─────────
-function Keypad({ initial, onOk, onCancel }: { initial: number; onOk: (v: number) => void; onCancel: () => void }) {
+function Keypad({ name, initial, onOk, onCancel }: { name: string; initial: number; onOk: (v: number) => void; onCancel: () => void }) {
   const [v, setV] = useState(String(initial));
   const key = (k: string) => setV((f) => {
     if (k === '±') return f.startsWith('-') ? f.slice(1) : f === '0' ? f : `-${f}`;
@@ -103,17 +103,18 @@ function Keypad({ initial, onOk, onCancel }: { initial: number; onOk: (v: number
     return n.replace('-', '').length > 3 ? f : n;
   });
   const num = Number(v), ok = Number.isFinite(num) && num >= -99 && num <= 999;
+  // an overlay over the whole half: always fits, and Cancel is always on screen
   return (
-    <div className="lc-keypad" role="dialog" aria-label="Set life total">
-      <div className="lc-kp-val mono">{v}</div>
+    <div className="lc-keypad" role="dialog" aria-label={`Set ${name} life total`}>
+      <div className="lc-kp-head mono"><span>SET LIFE · {name}</span><b>{v}</b></div>
       <div className="lc-kp-grid">
-        {['1', '2', '3', '4', '5', '6', '7', '8', '9', '±', '0', '⌫'].map((k) => (
+        {['1', '2', '3', '±', '4', '5', '6', '⌫', '7', '8', '9', '0'].map((k) => (
           <button key={k} className="lc-kp-key mono" onClick={() => key(k)} aria-label={k === '⌫' ? 'Delete' : k === '±' ? 'Toggle sign' : k}>{k}</button>
         ))}
       </div>
       <div className="lc-kp-actions">
-        <button className="btn ghost" onClick={onCancel}>Cancel</button>
-        <button className="btn solid" disabled={!ok} onClick={() => onOk(num)}>Set</button>
+        <button className="btn ghost sm" onClick={onCancel}>Cancel</button>
+        <button className="btn solid sm" disabled={!ok} onClick={() => onOk(num)}>Set {ok ? num : ''}</button>
       </div>
     </div>
   );
@@ -128,36 +129,44 @@ function WoundAvatar({ id, life }: { id: string; life: number }) {
     </div>
   );
 }
+const HOLD_TYPE_MS = 550;
 function Half({ id, life, delta, flipped, wins, running, onAdj, onSet, onConcede }: {
   id: string; life: number; delta: number | null; flipped: boolean; wins: number; running: boolean;
   onAdj: (n: number) => void; onSet: (v: number) => void; onConcede: () => void;
 }) {
-  const [kp, setKp] = useState(false), [arm, setArm] = useState(false);
+  const [kp, setKp] = useState(false), [arm, setArm] = useState(false), [hint, setHint] = useState(false);
   useEffect(() => { if (!arm) return; const t = setTimeout(() => setArm(false), 3000); return () => clearTimeout(t); }, [arm]);
+  useEffect(() => { if (!hint) return; const t = setTimeout(() => setHint(false), 1600); return () => clearTimeout(t); }, [hint]);
+  // typing a value needs a press-and-hold on the number, so a stray tap never hides the ± buttons
+  const holdT = useRef(0), held = useRef(false);
+  const down = () => { held.current = false; clearTimeout(holdT.current); holdT.current = window.setTimeout(() => { held.current = true; setKp(true); }, HOLD_TYPE_MS); };
+  const up = () => clearTimeout(holdT.current);
+  useEffect(() => () => clearTimeout(holdT.current), []);
   const w = woundState(life);
   return (
     <section className={`lc-half ${flipped ? 'flip' : ''}`} aria-label={`${nameOf(id)} life`}>
       <div className="lc-who">
         <WoundAvatar id={id} life={life} />
-        <div style={{ flex: 1 }}><b>{nameOf(id)}</b><small className={`mono w${woundLevel(w)}`}>{LABEL[w]}</small></div>
+        <div className="lc-id"><b>{nameOf(id)}</b><small className={`mono w${woundLevel(w)}`}>{LABEL[w]}</small></div>
         <div className="lc-pips mono" aria-label={`${wins} games won`}>{Array.from({ length: 2 }, (_, i) => <i key={i} className={i < wins ? 'on' : ''} />)}</div>
       </div>
-      {kp ? <Keypad initial={life} onCancel={() => setKp(false)} onOk={(v) => { onSet(v); setKp(false); }} /> : (
-        <>
-          <button className={`lc-total mono ${life <= 0 ? 'dead' : ''}`} disabled={!running} onClick={() => setKp(true)} aria-label={`${life} life. Tap to type a value`}>
-            {life}{delta !== null && <span className={`lc-delta ${delta > 0 ? 'up' : 'down'}`}>{delta > 0 ? `+${delta}` : delta}</span>}
-          </button>
-          <div className="lc-steps">
-            <button className="lc-step mono" disabled={!running} onClick={() => onAdj(-5)} aria-label="Minus 5">{'−5'}</button>
-            <button className="lc-step mono" disabled={!running} onClick={() => onAdj(-1)} aria-label="Minus 1">{'−1'}</button>
-            <button className="lc-step mono" disabled={!running} onClick={() => onAdj(1)} aria-label="Plus 1">+1</button>
-            <button className="lc-step mono" disabled={!running} onClick={() => onAdj(5)} aria-label="Plus 5">+5</button>
-          </div>
-          <button className={`lc-concede mono ${arm ? 'armed' : ''}`} disabled={!running} onClick={() => { if (arm) { setArm(false); onConcede(); } else setArm(true); }}>
-            {arm ? 'TAP AGAIN · CONCEDE THIS GAME' : 'CONCEDE GAME'}
-          </button>
-        </>
-      )}
+      <button className={`lc-total mono ${life <= 0 ? 'dead' : ''}`} disabled={!running}
+        onPointerDown={down} onPointerUp={up} onPointerLeave={up} onPointerCancel={up} onContextMenu={(e) => e.preventDefault()}
+        onClick={(e) => { if (e.detail === 0) setKp(true); else if (!held.current) setHint(true); }}
+        aria-label={`${life} life. Press and hold to type a value`}>
+        {life}{delta !== null && <span className={`lc-delta ${delta > 0 ? 'up' : 'down'}`}>{delta > 0 ? `+${delta}` : delta}</span>}
+        {hint && <span className="lc-hint">HOLD TO TYPE A VALUE</span>}
+      </button>
+      <div className="lc-steps">
+        <button className="lc-step mono" disabled={!running} onClick={() => onAdj(-5)} aria-label="Minus 5">{'−5'}</button>
+        <button className="lc-step mono" disabled={!running} onClick={() => onAdj(-1)} aria-label="Minus 1">{'−1'}</button>
+        <button className="lc-step mono" disabled={!running} onClick={() => onAdj(1)} aria-label="Plus 1">+1</button>
+        <button className="lc-step mono" disabled={!running} onClick={() => onAdj(5)} aria-label="Plus 5">+5</button>
+      </div>
+      <button className={`lc-concede mono ${arm ? 'armed' : ''}`} disabled={!running} onClick={() => { if (arm) { setArm(false); onConcede(); } else setArm(true); }}>
+        {arm ? 'TAP AGAIN · CONCEDE THIS GAME' : 'CONCEDE GAME'}
+      </button>
+      {kp && <Keypad name={nameOf(id)} initial={life} onCancel={() => setKp(false)} onOk={(v) => { onSet(v); setKp(false); }} />}
     </section>
   );
 }

@@ -133,6 +133,27 @@ body:has(.lc-over) .x3q,body:has(.lc-over) .x3r,body:has(.lc-over) .x3t,body:has
 @keyframes tvjit{0%,92%,100%{transform:translate(0,0)}94%{transform:translate(-.2vw,.05vw)}96%{transform:translate(.15vw,-.05vw)}}
 @keyframes tvring{0%,100%{box-shadow:0 0 .8vw #FF2D2D99}50%{box-shadow:0 0 2vw #FF2D2D}}
 @media (prefers-reduced-motion:reduce){.tv-dr-timer,.tv-draft .wait .tv-face{animation:none!important}}
+
+/* life counter, balanced (07/12): every half fits its share of the screen (100dvh), mirrored top/bottom:
+   header row (photo · name/state · games won) → big total → ±5/±1 → concede. The quote bubble covers the
+   name block for a few seconds (the bubble says the name). Sizes follow the height so short phones fit. */
+.lc{height:100%;max-height:100dvh}
+.lc-half{position:relative;justify-content:space-between;gap:clamp(4px,1vh,10px);padding:clamp(8px,1.4vh,14px) var(--lc-pad)}
+.lc-who{flex:none;display:flex;flex-direction:row;align-items:center;gap:12px;font-size:18px;letter-spacing:.1em;min-height:0}
+.lc-who .lc-av{width:clamp(52px,9vh,84px)}
+.lc-id{flex:1;min-width:0;line-height:1.1}.lc-id b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lc-id small{display:block;font-size:10px;letter-spacing:.2em;margin-top:3px;color:var(--dim)}.lc-id small.w1{color:#ff8a5c}.lc-id small.w2{color:#ff3b4d}
+.lc-who .lc-pips{align-self:center}
+.lc-total{flex:1 1 auto;min-height:0;display:flex;align-items:center;justify-content:center;font-size:clamp(48px,min(26vw,12vh),132px);line-height:1;padding:0 12px;-webkit-touch-callout:none;user-select:none;-webkit-user-select:none;touch-action:manipulation}
+.lc-delta{top:auto;bottom:62%}
+.lc-hint{position:absolute;left:50%;bottom:-2px;transform:translateX(-50%);white-space:nowrap;font-size:10px;letter-spacing:.18em;color:var(--dim);font-weight:400}
+.lc-steps{flex:none}.lc-step{min-height:clamp(46px,7.5vh,64px);font-size:clamp(18px,2.6vh,22px)}
+.lc-concede{flex:none;min-height:clamp(32px,4.6vh,40px)}
+.lc-bar{padding:5px var(--lc-pad)}.lc-bar-btn{min-height:clamp(38px,5.4vh,44px)}
+.lc-keypad{position:absolute;inset:0;z-index:6;max-width:none;display:flex;flex-direction:column;justify-content:center;gap:clamp(6px,1vh,10px);padding:clamp(8px,1.4vh,14px) var(--lc-pad);background:#05070a}
+.lc-kp-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:11px;letter-spacing:.18em;color:var(--dim)}.lc-kp-head b{font-size:clamp(28px,5vh,40px);color:var(--a);letter-spacing:.02em}
+.lc-kp-grid{grid-template-columns:repeat(4,minmax(0,1fr))}.lc-kp-key{min-height:clamp(38px,6vh,52px)}
+.lc-kp-actions .btn{min-height:44px}
 </style>
 </head>
 <body>
@@ -140,7 +161,7 @@ body:has(.lc-over) .x3q,body:has(.lc-over) .x3r,body:has(.lc-over) .x3t,body:has
 <script src="x3-lagrifa.js"></script>
 <script src="x3-marcelo.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js" crossorigin="anonymous"></script>
-<script src="app.js?v=bc4cfd2d43"></script>
+<script src="app.js?v=a961480b54"></script>
 <script src="x3-avatars.js"></script>
 <script src="x3-quotes.js"></script>
 </body>
