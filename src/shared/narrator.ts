@@ -17,21 +17,31 @@ import { nameOf, isBot } from '../domain/profiles';
 export type Prio = 1 | 2 | 3 | 4; // low · normal · high · max
 export const PRIO_NAME: Record<Prio, string> = { 1: 'LOW', 2: 'NORMAL', 3: 'HIGH', 4: 'MAX' };
 
+/** A line: plain text (its clip is `<cue>_0n`), or recorded parts with their own clip names (several = said in a row). */
+export type LineDef = string | { parts: Segment[] };
+export interface Segment { clip: string; text: string }
 export interface CueDef {
   id: string; prio: Prio; when: string;
   /** the line starts with the subject's name, said as its own clip ("Gui.") */ name?: boolean;
-  lines: string[];
+  lines: LineDef[];
 }
+/** Recorded by the owner (THE CURATOR — Voice Lines v1.0, ElevenLabs): file names as delivered. */
+const rec = (...p: [string, string][]): LineDef => ({ parts: p.map(([clip, text]) => ({ clip, text })) });
 
 /** The line bank. Line i of cue X has clip id `x_0{i+1}` (see clipId). */
 export const CUES: CueDef[] = [
   { id: 'SYSTEM_ONLINE', prio: 2, when: 'The TV links to the event.', lines: [
+    rec(['system_online', 'System online. All contestants are being monitored.']),
     'System online. Observation has begun.',
     'Central display connected. I can see all of you now.',
     'Online. Please continue behaving normally. It helps the data.',
     'Connection established. Nothing escapes the record.',
   ] },
   { id: 'PROTOCOL_OPEN', prio: 3, when: 'The operator starts the election (first moment of the tournament).', lines: [
+    rec(['all_players_ready', 'Excellent. All specimens are accounted for. We may proceed.'],
+      ['tournament_welcome', 'Welcome, contestants. Your participation has been anticipated.'],
+      ['tournament_purpose', 'You have been selected for a very simple purpose. To determine which of you deserves to remain.'],
+      ['tournament_start', 'Very well. Let us begin. I do hope you have something worth observing.']),
     'Welcome, subjects. Tonight\'s tournament will be fair. The results will be accurate.',
     'Welcome, subjects. I trust you are all ready. I have prepared for every outcome.',
     'The protocol is open. Please choose your cube. Carefully. Or quickly. Ideally both.',
@@ -50,19 +60,26 @@ export const CUES: CueDef[] = [
     'You could not agree. I can. The matter is closed.',
     'Indecision noted. The choice has been made on your behalf. You are welcome.',
   ] },
-  { id: 'VOTE_DONE', prio: 2, when: 'The subjects elect the cube or the format (no tie).', lines: [
+  { id: 'VOTE_DONE', prio: 2, when: 'The subjects elect the cube (no tie).', lines: [
     'The majority has spoken. The minority has been noted.',
     'Decision recorded. It is binding.',
     'A clear preference. How refreshing.',
     'Selection confirmed. Any regret will be logged separately.',
   ] },
+  { id: 'FORMAT_SET', prio: 2, when: 'The format of the tournament is decided (by the subjects, by the Cube, or the only one available).', lines: [
+    rec(['draft_format', 'Today\'s selection protocol has been determined. I hope you find it suitable.']),
+    'The protocol has been selected. Objections will not be recorded.',
+    'Format confirmed. The experiment now has a shape.',
+  ] },
   { id: 'SEATING', prio: 2, when: 'Seats are drawn.', lines: [
+    rec(['draft_rules', 'The rules are straightforward. Understanding them, however, is apparently optional for some of you.']),
     'Seating has been randomised. Any perceived disadvantage is your own.',
     'Please take your assigned seats. The arrangement is not open to negotiation.',
     'Seats assigned. Look at your neighbours. You will be passing them your mistakes.',
     'The seating is random. I checked. Twice.',
   ] },
   { id: 'DRAFT_START', prio: 3, when: 'The draft begins (booster 1). Followed by PASS_LEFT/PASS_RIGHT.', lines: [
+    rec(['draft_start', 'Your first selection is approaching. Choose carefully. Or don\'t. The results should be equally entertaining.']),
     'The draft begins. Every choice from now on is permanent.',
     'Draft sequence initiated. Please try to make decisions you can defend.',
     'Booster one. Open it. Try to look as though you have a plan.',
@@ -263,8 +280,9 @@ export function cuesFor(prev: EventState | null, next: EventState, now: number):
     const same = pv && pv.kind === v.kind && pv.round === v.round;
     if (v.round > 1 && v.phase === 'open' && !(same && pv!.phase === 'open')) add(`vote:${v.kind}:runoff`, 'VOTE_RUNOFF');
     if (v.phase === 'decide' && !(same && pv!.phase === 'decide')) add(`vote:${v.kind}:decide`, 'CUBE_DECIDES');
-    if (v.phase === 'done' && v.by === 'subjects' && !(same && pv!.phase === 'done')) add(`vote:${v.kind}:done`, 'VOTE_DONE');
+    if (v.kind === 'cube' && v.phase === 'done' && v.by === 'subjects' && !(same && pv!.phase === 'done')) add('vote:cube:done', 'VOTE_DONE');
   }
+  if (!prev.format && next.format) add('format', 'FORMAT_SET');
   if (ph('seating')) add('seating', 'SEATING');
 
   // draft
@@ -329,27 +347,32 @@ export function cuesFor(prev: EventState | null, next: EventState, now: number):
 }
 
 // ───────── choosing the words ─────────
-export interface Segment { clip: string; text: string }
+/** The clips and words of line i of a cue. */
+export function partsOf(cue: string, i: number): Segment[] {
+  const l = CUE[cue].lines[i];
+  return typeof l === 'string' ? [{ clip: clipId(cue, i), text: l }] : l.parts;
+}
+export const lineText = (cue: string, i: number) => partsOf(cue, i).map((x) => x.text).join(' ');
 export interface Spoken { key: string; cue: string; prio: Prio; at: number; segments: Segment[]; text: string }
 /** history: cue id → line indexes already used (no repeat until every variant was said) */
 export type History = Record<string, number[]>;
 
-function pickLine(cue: string, rng: () => number, h: History): number {
+function pickLine(cue: string, rng: () => number, h: History, have?: Set<string>): number {
   const n = CUE[cue].lines.length, used = (h[cue] ?? []).filter((i) => i < n);
-  const free = [...Array(n).keys()].filter((i) => !used.includes(i));
-  const pool = free.length ? free : [...Array(n).keys()].filter((i) => i !== used[used.length - 1]);
+  // lines with a recording win over lines that would need the browser voice
+  const recorded = have ? [...Array(n).keys()].filter((i) => partsOf(cue, i).every((x) => have.has(x.clip))) : [];
+  const all = recorded.length ? recorded : [...Array(n).keys()];
+  const free = all.filter((i) => !used.includes(i));
+  const pool = free.length ? free : all.length > 1 ? all.filter((i) => i !== used[used.length - 1]) : all;
   const i = pool[Math.min(pool.length - 1, Math.floor(rng() * pool.length))];
   h[cue] = (free.length ? used : []).concat(i);
   return i;
 }
 /** Words and clips for a cue. Mutates `h`. */
-export function render(c: Cue, rng: () => number, h: History): Spoken {
+export function render(c: Cue, rng: () => number, h: History, have?: Set<string>): Spoken {
   const segments: Segment[] = [];
   if (c.player) segments.push({ clip: nameClip(c.player), text: `${spokenName(c.player)}.` });
-  for (const id of [c.cue, c.then].filter(Boolean) as string[]) {
-    const i = pickLine(id, rng, h);
-    segments.push({ clip: clipId(id, i), text: CUE[id].lines[i] });
-  }
+  for (const id of [c.cue, c.then].filter(Boolean) as string[]) segments.push(...partsOf(id, pickLine(id, rng, h, have)));
   return { key: c.key, cue: c.cue, prio: c.prio, at: c.at, segments, text: segments.map((x) => x.text).join(' ') };
 }
 
@@ -370,6 +393,5 @@ export function nextFrom(queue: Spoken[], now: number, lastEnd: number): { line:
 
 /** Every clip to generate: id, text, and where it is used. */
 export function clipList(): { clip: string; cue: string; prio: string; when: string; text: string }[] {
-  const rows = CUES.flatMap((c) => c.lines.map((t, i) => ({ clip: clipId(c.id, i), cue: c.id, prio: PRIO_NAME[c.prio], when: c.when + (c.name ? ' Preceded by the name clip.' : ''), text: t })));
-  return rows;
+  return CUES.flatMap((c) => c.lines.flatMap((_, i) => partsOf(c.id, i).map((x) => ({ clip: x.clip, cue: c.id, prio: PRIO_NAME[c.prio], when: c.when + (c.name ? ' Preceded by the name clip.' : ''), text: x.text }))));
 }

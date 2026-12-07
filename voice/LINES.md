@@ -1,23 +1,25 @@
 # THE CUBE — lines to generate
 
-Generated from `src/shared/narrator.ts` (`npm run voice:lines`). 133 clips. Save each as `public/voice/<file>`; the TV uses a clip only when every clip of a line exists, otherwise it falls back to the browser voice.
+Generated from `src/shared/narrator.ts` (`npm run voice:lines`). 143 clips. Save each as `public/voice/<file>`; the TV uses a clip only when every clip of a line exists, otherwise it falls back to the browser voice.
 
 ## SYSTEM_ONLINE · NORMAL
 The TV links to the event.
 
-- `system_online_01.mp3` — System online. Observation has begun.
-- `system_online_02.mp3` — Central display connected. I can see all of you now.
-- `system_online_03.mp3` — Online. Please continue behaving normally. It helps the data.
-- `system_online_04.mp3` — Connection established. Nothing escapes the record.
+- `system_online_01.mp3` — [object Object]
+- `system_online_02.mp3` — System online. Observation has begun.
+- `system_online_03.mp3` — Central display connected. I can see all of you now.
+- `system_online_04.mp3` — Online. Please continue behaving normally. It helps the data.
+- `system_online_05.mp3` — Connection established. Nothing escapes the record.
 
 ## PROTOCOL_OPEN · HIGH
 The operator starts the election (first moment of the tournament).
 
-- `protocol_open_01.mp3` — Welcome, subjects. Tonight's tournament will be fair. The results will be accurate.
-- `protocol_open_02.mp3` — Welcome, subjects. I trust you are all ready. I have prepared for every outcome.
-- `protocol_open_03.mp3` — The protocol is open. Please choose your cube. Carefully. Or quickly. Ideally both.
-- `protocol_open_04.mp3` — Good evening, subjects. Let us find out which of you is worth remembering.
-- `protocol_open_05.mp3` — Welcome back, subjects. Your previous results have not been forgotten.
+- `protocol_open_01.mp3` — [object Object]
+- `protocol_open_02.mp3` — Welcome, subjects. Tonight's tournament will be fair. The results will be accurate.
+- `protocol_open_03.mp3` — Welcome, subjects. I trust you are all ready. I have prepared for every outcome.
+- `protocol_open_04.mp3` — The protocol is open. Please choose your cube. Carefully. Or quickly. Ideally both.
+- `protocol_open_05.mp3` — Good evening, subjects. Let us find out which of you is worth remembering.
+- `protocol_open_06.mp3` — Welcome back, subjects. Your previous results have not been forgotten.
 
 ## VOTE_RUNOFF · NORMAL
 The ballot is tied: runoff with the tied options.
@@ -36,28 +38,37 @@ The runoff is tied too: the Cube decides.
 - `cube_decides_04.mp3` — Indecision noted. The choice has been made on your behalf. You are welcome.
 
 ## VOTE_DONE · NORMAL
-The subjects elect the cube or the format (no tie).
+The subjects elect the cube (no tie).
 
 - `vote_done_01.mp3` — The majority has spoken. The minority has been noted.
 - `vote_done_02.mp3` — Decision recorded. It is binding.
 - `vote_done_03.mp3` — A clear preference. How refreshing.
 - `vote_done_04.mp3` — Selection confirmed. Any regret will be logged separately.
 
+## FORMAT_SET · NORMAL
+The format of the tournament is decided (by the subjects, by the Cube, or the only one available).
+
+- `format_set_01.mp3` — [object Object]
+- `format_set_02.mp3` — The protocol has been selected. Objections will not be recorded.
+- `format_set_03.mp3` — Format confirmed. The experiment now has a shape.
+
 ## SEATING · NORMAL
 Seats are drawn.
 
-- `seating_01.mp3` — Seating has been randomised. Any perceived disadvantage is your own.
-- `seating_02.mp3` — Please take your assigned seats. The arrangement is not open to negotiation.
-- `seating_03.mp3` — Seats assigned. Look at your neighbours. You will be passing them your mistakes.
-- `seating_04.mp3` — The seating is random. I checked. Twice.
+- `seating_01.mp3` — [object Object]
+- `seating_02.mp3` — Seating has been randomised. Any perceived disadvantage is your own.
+- `seating_03.mp3` — Please take your assigned seats. The arrangement is not open to negotiation.
+- `seating_04.mp3` — Seats assigned. Look at your neighbours. You will be passing them your mistakes.
+- `seating_05.mp3` — The seating is random. I checked. Twice.
 
 ## DRAFT_START · HIGH
 The draft begins (booster 1). Followed by PASS_LEFT/PASS_RIGHT.
 
-- `draft_start_01.mp3` — The draft begins. Every choice from now on is permanent.
-- `draft_start_02.mp3` — Draft sequence initiated. Please try to make decisions you can defend.
-- `draft_start_03.mp3` — Booster one. Open it. Try to look as though you have a plan.
-- `draft_start_04.mp3` — The draft begins. I will be watching. I am always watching.
+- `draft_start_01.mp3` — [object Object]
+- `draft_start_02.mp3` — The draft begins. Every choice from now on is permanent.
+- `draft_start_03.mp3` — Draft sequence initiated. Please try to make decisions you can defend.
+- `draft_start_04.mp3` — Booster one. Open it. Try to look as though you have a plan.
+- `draft_start_05.mp3` — The draft begins. I will be watching. I am always watching.
 
 ## BOOSTER_2 · HIGH
 Booster 2 opens. Followed by PASS_LEFT/PASS_RIGHT.

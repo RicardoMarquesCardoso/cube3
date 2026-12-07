@@ -41,6 +41,8 @@ with sync_playwright() as pw:
         return c
     tv = ctx(1920, 1080).new_page(); tv.who = 'tv'
     tv.on('pageerror', lambda e: errors.append(f'tv: {e}'))
+    clips = []   # recorded voice clips the TV played (voice/<clip>.mp3)
+    tv.on('requestfinished', lambda r: clips.append(r.url.split('/voice/')[1]) if '/voice/' in r.url and r.url.endswith('.mp3') else None)
     phone = ctx(390, 844).new_page(); phone.dev = 'p0'; phone.who = 'gui'
     phone.on('pageerror', lambda e: errors.append(f'phone: {e}'))
 
@@ -66,6 +68,7 @@ with sync_playwright() as pw:
     wait_text(tv, 'SUBJECTS ROUTED TO LOBBY', 10000)
     assert tv.locator('svg.tv-qr').count() == 1 and 'SCAN TO JOIN' in tv.locator('.tv-main').inner_text()
     tv.screenshot(path=f'{SHOTS}/tv-02-lobby.png')
+    tv.get_by_role('button', name='CLICK TO ENABLE SOUND').click()
     # THE CUBE: the narrator strip says its first line when the TV links, typed in light red
     tv.locator('.tv-narr.on').wait_for(timeout=8000)
     heard = []
@@ -92,8 +95,8 @@ with sync_playwright() as pw:
     act(phone, {'type': 'beginDraft'})
     time.sleep(2.5); act(phone, {'type': 'confirmPick'}) if not state(phone)['draft']['confirmed'].get('gui') else None
     wait_text(tv, 'PACK 1/3'); time.sleep(1)
-    for _ in range(16):
-        if narr('draft') and 'left' in (narr('draft') or ''): break
+    for _ in range(120):   # the recorded opening (four clips, ~25 s) plays first
+        if 'left' in (narr('draft') or ''): break
         time.sleep(0.5)
     time.sleep(2.5); tv.screenshot(path=f'{SHOTS}/tv-05-draft.png')
     assert any('left' in h for h in heard), heard
@@ -156,7 +159,8 @@ with sync_playwright() as pw:
     for _ in range(20):
         narr('champion'); time.sleep(0.5)
     tv.screenshot(path=f'{SHOTS}/tv-10-champion.png')
-    print('THE CUBE said:', len(heard), 'lines')
+    print('THE CUBE said:', len(heard), 'lines · recorded clips played:', clips)
+    for c in ['all_players_ready.mp3', 'tournament_welcome.mp3', 'tournament_purpose.mp3', 'tournament_start.mp3', 'draft_start.mp3']: assert c in clips, (c, clips)
     tv.locator('.tv-recap').wait_for(timeout=40000)
     assert 'MOMENT OF THE NIGHT' in tv.locator('.tv-main').inner_text()
     time.sleep(1); tv.screenshot(path=f'{SHOTS}/tv-11-recap.png')
