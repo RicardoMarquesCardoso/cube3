@@ -1,0 +1,135 @@
+"""End-to-end for the TV central: a 1920×1080 browser opens #central, the operator links it from OPS on the phone,
+then the event (operator + 5 bots) runs to the champion while the TV is captured at every phase. Shots in .shots/tv-*."""
+import os, re, time
+from playwright.sync_api import sync_playwright
+
+BASE = 'http://localhost:8787'
+SHOTS = '.shots'; os.makedirs(SHOTS, exist_ok=True)
+errors = []
+
+def post(page, body):
+    return page.evaluate("""async ([dev, body]) => {
+      const tok = localStorage.getItem('cube3.device.' + dev);
+      const ses = JSON.parse(localStorage.getItem('cube3.session.' + dev));
+      const r = await fetch('/act', {method:'POST', body: JSON.stringify({...body, eventId: ses.eventId, token: tok})});
+      return r.json(); }""", [page.dev, body])
+def act(page, action):
+    r = post(page, {'op': 'act', 'action': action})
+    assert r.get('ok'), (action, r.get('error'))
+    return r['state']
+def state(page):
+    return page.evaluate("""async (dev) => { const ses = JSON.parse(localStorage.getItem('cube3.session.' + dev));
+      const r = await fetch('/events?id=eq.' + ses.eventId); return (await r.json())[0].state; }""", page.dev)
+def wait_text(page, text, timeout=15000):
+    try: page.get_by_text(text, exact=False).first.wait_for(timeout=timeout)
+    except Exception:
+        page.screenshot(path=f'{SHOTS}/FAIL-{getattr(page, "who", "x")}.png'); raise
+def skip_overlay(page):
+    for _ in range(3):
+        o = page.locator('button.overlay')
+        if o.count() and o.first.is_visible():
+            try: o.first.click(timeout=1000)
+            except Exception: pass
+            page.wait_for_timeout(150)
+        else: break
+
+with sync_playwright() as pw:
+    browser = pw.chromium.launch()
+    def ctx(w, h):
+        c = browser.new_context(viewport={'width': w, 'height': h}, device_scale_factor=1)
+        c.route('**/*', lambda r: r.continue_() if r.request.url.startswith(BASE) else r.abort())
+        return c
+    tv = ctx(1920, 1080).new_page(); tv.who = 'tv'
+    tv.on('pageerror', lambda e: errors.append(f'tv: {e}'))
+    phone = ctx(390, 844).new_page(); phone.dev = 'p0'; phone.who = 'gui'
+    phone.on('pageerror', lambda e: errors.append(f'phone: {e}'))
+
+    # the operator opens a protocol and adds bots
+    phone.goto(f'{BASE}/?api={BASE}&dev=p0')
+    phone.get_by_role('button', name='Enter the Cube').click()
+    phone.locator('button.pcard', has_text='GUI').click(); phone.get_by_role('button', name='Lock in').click()
+    wait_text(phone, 'AWAITING SUBJECTS'); skip_overlay(phone)
+    for _ in range(5): act(phone, {'type': 'hostAddBot'})
+
+    # the TV shows its code; the operator links it in OPS → LINK CENTRAL
+    tv.goto(f'{BASE}/?api={BASE}#central')
+    wait_text(tv, 'LINK THIS SCREEN')
+    code = tv.locator('.tv-code').inner_text().replace('-', '').replace('\n', '').strip()
+    assert re.fullmatch(r'[A-Z0-9]{6}', code), code
+    tv.screenshot(path=f'{SHOTS}/tv-01-link.png')
+    phone.get_by_role('button', name='Operator console').click()
+    phone.get_by_label('Central code').fill(code[:3] + '-' + code[3:])
+    phone.get_by_role('button', name='Link', exact=True).click()
+    wait_text(phone, 'LINKED //')
+    phone.screenshot(path=f'{SHOTS}/tv-00-ops-link.png')
+    phone.get_by_role('button', name='Close').first.click()
+    wait_text(tv, 'SUBJECTS ROUTED TO LOBBY', 10000)
+    tv.screenshot(path=f'{SHOTS}/tv-02-lobby.png')
+
+    def vote(choice):   # bots vote at random: wait out runoffs and 'the cube decides'
+        s = act(phone, {'type': 'castVote', 'choice': choice})
+        for _ in range(10):
+            if s['vote']['phase'] == 'done': return s
+            time.sleep(3.6); s = act(phone, {'type': 'tick'})
+            if s['vote']['phase'] == 'open' and not s['vote']['cast'].get('gui'):
+                s = act(phone, {'type': 'castVote', 'choice': choice if choice in s['vote']['options'] else s['vote']['options'][0]})
+        return s
+    act(phone, {'type': 'startVote'}); vote('MODERN')
+    wait_text(tv, 'SELECTED:'); time.sleep(0.5); tv.screenshot(path=f'{SHOTS}/tv-03-vote.png')
+    act(phone, {'type': 'toFormatVote'}); vote('champions')
+    act(phone, {'type': 'toSeating'})
+    wait_text(tv, 'SEATING IS FINAL'); tv.screenshot(path=f'{SHOTS}/tv-04-seating.png')
+    act(phone, {'type': 'beginDraft'})
+    time.sleep(2.5); act(phone, {'type': 'confirmPick'}) if not state(phone)['draft']['confirmed'].get('gui') else None
+    wait_text(tv, 'PACK 1/3'); time.sleep(1); tv.screenshot(path=f'{SHOTS}/tv-05-draft.png')
+    act(phone, {'type': 'hostSkipDraft', 'scope': 'draft'})
+    wait_text(tv, 'DECKBUILDING · NO TIME LIMIT'); time.sleep(2.2); tv.screenshot(path=f'{SHOTS}/tv-06-deckbuilding.png')
+    act(phone, {'type': 'deckReady', 'ready': True})
+
+    # league: play the operator's table live, with life totals, while bots finish theirs
+    wait_text(tv, 'ROUND 1/', 10000)
+    s = state(phone)
+    for _ in range(12):
+        L = s['league']; cur = [m for m in L['matches'] if m['round'] == L['round'] + 1]
+        mine = [m for m in cur if 'gui' in (m['a'], m['b'])]
+        for m in mine:
+            act(phone, {'type': 'matchStart', 'id': m['id']})
+            side = 0 if m['a'] == 'gui' else 1
+            r = post(phone, {'op': 'life', 'id': m['id'], 'game': 1, 'ops': [{'side': 1 - side, 'd': -14}, {'side': side, 'd': -6}]})
+            assert r.get('ok'), r
+            if L['round'] == 0:
+                time.sleep(4.5); tv.screenshot(path=f'{SHOTS}/tv-07-league-live.png')
+            act(phone, {'type': 'gameEnd', 'id': m['id'], 'loser': m['b'] if side == 0 else m['a']})
+            act(phone, {'type': 'gameEnd', 'id': m['id'], 'loser': m['b'] if side == 0 else m['a']})
+        s = state(phone)
+        if s['phase'] != 'league': break
+        s = act(phone, {'type': 'nextRound'})
+        if s['phase'] != 'league': break
+    wait_text(tv, 'ONE PLAYER WILL REMAIN', 10000)
+    time.sleep(3.5); tv.screenshot(path=f'{SHOTS}/tv-08-knockout.png')
+    for _ in range(20):
+        s = state(phone)
+        if s['phase'] != 'ko': break
+        ms = [m for m in list((s['ko'].get('tb') or {}).values()) + [s['ko'].get('sf1'), s['ko'].get('sf2'), s['ko'].get('final')] if m and m['status'] != 'completed']
+        if not ms: break
+        m = ms[0]
+        if m['status'] == 'ready': act(phone, {'type': 'matchStart', 'id': m['key']})
+        act(phone, {'type': 'gameEnd', 'id': m['key'], 'loser': m['b']})
+        act(phone, {'type': 'gameEnd', 'id': m['key'], 'loser': m['a']})
+        if m['key'] == 'final':
+            post(phone, {'op': 'life', 'id': 'final', 'game': 3, 'ops': [{'side': 0, 'd': -17}, {'side': 1, 'd': -8}]})
+            for k in range(12):
+                txt = tv.locator('.tv-main').inner_text().replace('\n', ' ')[:160]
+                print(f't+{k*0.5:.1f}s server v{state(phone).get("v")} TV:', txt)
+                if 'GAME 3' in txt: break
+                time.sleep(0.5)
+            time.sleep(1); tv.screenshot(path=f'{SHOTS}/tv-09-final-game3.png')
+        act(phone, {'type': 'gameEnd', 'id': m['key'], 'loser': m['b']})
+        s2 = state(phone)
+        k = s2.get('ko') or {}
+        cur = (k.get('tb') or {}).get(m['key']) or k.get(m['key'])
+        if cur and cur['status'] == 'awaiting_confirmation': act(phone, {'type': 'matchConfirm', 'id': m['key']})
+    wait_text(tv, 'THE CUBE HAS CHOSEN ITS CHAMPION', 15000)
+    time.sleep(4); tv.screenshot(path=f'{SHOTS}/tv-10-champion.png')
+    print('page errors:', errors or 'none')
+    browser.close()

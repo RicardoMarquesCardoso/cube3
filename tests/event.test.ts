@@ -791,3 +791,14 @@ test('live ADV: matches in progress use their score and life totals', async () =
   assert.ok(live.by.get('A')!.p >= flat.by.get('A')!.p, 'A up 1–0 with B at 2 life should not be worse off');
   assert.ok(live.by.get('B')!.p < flat.by.get('B')!.p + 1e-9);
 });
+
+test('TV central: the operator links a code shown on the TV; only the operator can', async () => {
+  const sim = new Sim();
+  await lobby(sim, 4);
+  let r = await sim.act('zeca', { type: 'hostLinkCentral', code: 'K7Q4MX' }); assert.equal(!r.ok && r.error, 'OPERATOR_ONLY');
+  r = await sim.act('gui', { type: 'hostLinkCentral', code: 'K0Q' }); assert.equal(!r.ok && r.error, 'BAD_CODE');
+  let s = await sim.must('gui', { type: 'hostLinkCentral', code: 'k7q-4mx' });
+  assert.deepEqual(s.centrals, ['K7Q4MX']);
+  s = await sim.must('gui', { type: 'hostUnlinkCentral', code: 'K7Q4MX' });
+  assert.deepEqual(s.centrals, []);
+});

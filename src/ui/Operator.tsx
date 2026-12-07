@@ -31,6 +31,8 @@ export function OperatorPanel({ s, me, act, busy, onClose }: { s: EventState; me
       <div className="row"><b className="acc" style={{ letterSpacing: '.14em' }}>OPERATOR CONSOLE // {s.code}</b><button className="btn ghost sm" onClick={onClose}>Close</button></div>
       <p className="mono note">Corrections are logged in the telemetry. Use them when the physical world and the system disagree.</p>
 
+      <LinkCentral s={s} act={act} busy={busy} />
+
       {s.phase === 'draft' && s.draft && (
         <div className="panel col" style={{ gap: 8 }}>
           <span className="mono label">ADVANCE THE DRAFT (TESTS)</span>
@@ -97,6 +99,28 @@ export function OperatorPanel({ s, me, act, busy, onClose }: { s: EventState; me
         </div>
       )}
       {s.phase !== 'champion' && <HoldButton label="HOLD · TERMINATE PROTOCOL" disabled={busy} onDone={() => { act({ type: 'hostCancel' }); onClose(); }} />}
+    </div>
+  );
+}
+
+/** OPS → LINK CENTRAL: type the code shown on the TV (…/cube3/#central). */
+function LinkCentral({ s, act, busy }: { s: EventState; act: (a: Action) => void; busy: boolean }) {
+  const [code, setCode] = useState('');
+  const clean = code.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const ok = /^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6}$/.test(clean);
+  const linked = s.centrals ?? [];
+  return (
+    <div className="panel col" style={{ gap: 8 }}>
+      <span className="mono label">LINK CENTRAL (TV)</span>
+      <span className="mono note">On the PC connected to the TV open ricardomarquescardoso.github.io/cube3/#central and type the code it shows.</span>
+      <Row>
+        <input className="mono" aria-label="Central code" placeholder="ABC-123" value={code} maxLength={7} autoCapitalize="characters" autoComplete="off" spellCheck={false}
+          onChange={(e) => setCode(e.target.value)} style={{ flex: 1, minWidth: 0, height: 44, fontSize: 20, letterSpacing: '.2em', textAlign: 'center', background: 'transparent', color: 'inherit', border: '1.5px solid var(--line2)' }} />
+        <Sm disabled={busy || !ok} onClick={() => { act({ type: 'hostLinkCentral', code: clean }); setCode(''); }}>Link</Sm>
+      </Row>
+      {linked.map((c) => (
+        <Row key={c}><span className="mono acc" style={{ flex: 1 }}>{`LINKED // ${c.slice(0, 3)}-${c.slice(3)}`}</span><Sm disabled={busy} onClick={() => act({ type: 'hostUnlinkCentral', code: c })}>Unlink</Sm></Row>
+      ))}
     </div>
   );
 }

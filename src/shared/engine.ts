@@ -43,6 +43,8 @@ export interface KoState {
   /** tiebreak playoff when a shared place crosses the cut */ po?: Playoff; tb?: Record<string, KoMatch>;
   /** single elimination bracket; its matches (all but the final) live in `em`, keyed e{round}_{i} */ el?: Elim; em?: Record<string, KoMatch>;
 }
+/** TV link code: 6 characters, no look-alikes (no 0/O, 1/I/L) */
+export const CENTRAL_CODE = /^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6}$/;
 export const totalRounds = (L: LeagueState) => L.total ?? L.schedule.length;
 /** Standings with the tiebreak rules of the event's format. */
 export function rankRows(s: EventState, nameFn: (id: string) => string = nameOf): Standing[] {
@@ -69,7 +71,8 @@ export function seededRng(seed: string): () => number {
 export interface EventState {
   v: 1; id: string; code: string; createdAt: number; phase: Phase; host: string; players: string[];
   cube: string | null; format: string | null; vote: VoteState | null; seats: string[];
-  draft: DraftState | null; deck?: DeckState | null; league: LeagueState | null; ko: KoState | null; champion: string | null;
+  draft: DraftState | null; deck?: DeckState | null;
+  /** TV centrals linked by the operator (codes shown on the TV); read-only screens */ centrals?: string[]; league: LeagueState | null; ko: KoState | null; champion: string | null;
   log: string[]; fx: Fx[]; fxSeq: number; announce: Announce | null;
 }
 /** Never sent to clients: device-token hashes and sealed ballots. */
@@ -88,12 +91,13 @@ export type Action =
   | { type: 'hostForceConfirm'; player: string } | { type: 'hostSetMatch'; id: string; a: number; b: number }
   | { type: 'hostSetKo'; key: KoKey; a?: number; b?: number; winner?: string } | { type: 'hostCancel' }
   | { type: 'hostSkipDraft'; scope: 'pick' | 'pack' | 'draft' } | { type: 'hostAddBot' }
-  | { type: 'deckReady'; ready: boolean } | { type: 'hostStartPlay' };
+  | { type: 'deckReady'; ready: boolean } | { type: 'hostStartPlay' }
+  | { type: 'hostLinkCentral'; code: string } | { type: 'hostUnlinkCentral'; code: string };
 
 export const ACTION_TYPES = [
   'join', 'leave', 'tick', 'whoami', 'startVote', 'castVote', 'toFormatVote', 'toSeating', 'beginDraft', 'confirmPick', 'retract',
   'matchStart', 'matchReport', 'matchConfirm', 'matchDispute', 'nextRound', 'gameEnd', 'gameUndo',
-  'hostKick', 'hostRelease', 'hostTransfer', 'hostForceConfirm', 'hostSetMatch', 'hostSetKo', 'hostCancel', 'hostSkipDraft', 'hostAddBot', 'deckReady', 'hostStartPlay',
+  'hostKick', 'hostRelease', 'hostTransfer', 'hostForceConfirm', 'hostSetMatch', 'hostSetKo', 'hostCancel', 'hostSkipDraft', 'hostAddBot', 'deckReady', 'hostStartPlay', 'hostLinkCentral', 'hostUnlinkCentral',
 ] as const;
 
 export interface Ctx { now: number; rng: () => number; actor: string | null; life?: GameLife | null }
@@ -836,6 +840,25 @@ export function apply(state: EventState, secret: Secret, action: Action, ctx: Ct
       case 'hostStartPlay': {
         host(); phase('deckbuilding');
         endDeckbuilding(s, ctx.now, tel, true);
+        break;
+      }
+      case 'hostLinkCentral': {
+        host();
+        const code = typeof action.code === 'string' ? action.code.toUpperCase().replace(/[^A-Z0-9]/g, '') : '';
+        if (!CENTRAL_CODE.test(code)) refuse('BAD_CODE');
+        const cur = s.centrals ?? [];
+        if (cur.includes(code)) break;
+        s.centrals = [...cur, code].slice(-3);
+        tel.push({ type: 'central_linked', data: { code } });
+        log(s, `CENTRAL ${code.slice(0, 3)}-${code.slice(3)} LINKED // BROADCAST ONLINE`);
+        beep(s, 660, 0.2, 'triangle');
+        break;
+      }
+      case 'hostUnlinkCentral': {
+        host();
+        s.centrals = (s.centrals ?? []).filter((c) => c !== action.code);
+        tel.push({ type: 'central_unlinked', data: { code: action.code } });
+        log(s, 'CENTRAL UNLINKED');
         break;
       }
       case 'hostAddBot': {
