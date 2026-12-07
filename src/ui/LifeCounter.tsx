@@ -1,4 +1,5 @@
-// Match console: the life counter of a running match, synced between both phones (and the TV).
+// Match console: the life counter of a running match. One phone per table is enough; a second phone
+// (or the TV) that opens the same match sees the same totals live.
 // Life totals live in their own server row (cube3_lives); games, the running score and the final
 // confirmation live in the event. Taps are sent in small batches; what is shown = server + not-yet-sent taps.
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -161,11 +162,10 @@ function Half({ id, life, delta, flipped, wins, running, onAdj, onSet, onConcede
   );
 }
 
-/** Game list + confirmation state; also used on the match card. */
-export function MatchOutcome({ m, me, busy, act, bestOf }: { m: ConsoleMatch; me: string | null; busy: boolean; act: (a: Action) => void; bestOf: 2 | 3 }) {
-  const side = me === m.a ? 'a' : me === m.b ? 'b' : null;
+/** Game list + the single confirmation; also used on the match card. */
+export function MatchOutcome({ m, me, host, busy, act, bestOf }: { m: ConsoleMatch; me: string | null; host?: boolean; busy: boolean; act: (a: Action) => void; bestOf: 2 | 3 }) {
+  const can = me === m.a || me === m.b || !!host;
   const sc = m.score ?? winsOf(m);
-  const other = side === 'a' ? m.b : m.a;
   return (
     <div className="col" style={{ gap: 10 }}>
       <div className="lc-final mono">
@@ -180,34 +180,24 @@ export function MatchOutcome({ m, me, busy, act, bestOf }: { m: ConsoleMatch; me
       )}
       {m.manual && <span className="note mono center">SCORE TYPED IN MANUALLY</span>}
       {bestOf === 2 && sc.a === sc.b && <span className="note mono center">LEAGUE MATCH · 1–1 IS A DRAW</span>}
-      {m.status === 'awaiting_confirmation' && (
+      {m.status === 'awaiting_confirmation' && can && (
         <>
-          <div className="grid2 mono lc-conf">
-            <span className={m.conf?.a ? 'ok' : ''}>{m.conf?.a ? '✓' : '…'} {nameOf(m.a)}</span>
-            <span className={m.conf?.b ? 'ok' : ''}>{m.conf?.b ? '✓' : '…'} {nameOf(m.b)}</span>
+          <div className="grid2">
+            <button className="btn solid" disabled={busy} onClick={() => act({ type: 'matchConfirm', id: m.id })}>Confirm {sc.a}{'–'}{sc.b}</button>
+            <button className="btn ghost" disabled={busy} onClick={() => act({ type: m.manual ? 'matchDispute' : 'gameUndo', id: m.id })}>{m.manual ? 'Wrong score' : 'Reopen game'}</button>
           </div>
-          {side && !m.conf?.[side] && (
-            <div className="grid2">
-              <button className="btn solid" disabled={busy} onClick={() => act({ type: 'matchConfirm', id: m.id })}>Confirm {sc.a}{'–'}{sc.b}</button>
-              <button className="btn ghost" disabled={busy} onClick={() => act({ type: 'matchDispute', id: m.id })}>{m.manual ? 'Wrong score' : 'Reopen game'}</button>
-            </div>
-          )}
-          {side && m.conf?.[side] && (
-            <div className="col center" style={{ gap: 4 }}>
-              <span className="note mono">WAITING FOR {nameOf(other)} TO CONFIRM ON THEIR PHONE</span>
-              <button className="linkbtn mono" disabled={busy} onClick={() => act({ type: 'matchDispute', id: m.id })}>SOMETHING'S WRONG · REOPEN</button>
-            </div>
-          )}
+          <span className="note mono center">ONE TAP CONFIRMS FOR BOTH PLAYERS · AFTER THAT ONLY THE OPERATOR CAN CHANGE IT</span>
         </>
       )}
-      {m.status === 'completed' && <span className="kicker center">OFFICIAL // CONFIRMED BY BOTH</span>}
+      {m.status === 'awaiting_confirmation' && !can && <span className="note mono center">AWAITING CONFIRMATION AT THE TABLE</span>}
+      {m.status === 'completed' && <span className="kicker center">OFFICIAL // RESULT LOGGED</span>}
     </div>
   );
 }
 
 // ───────── the console ─────────
-export function MatchConsole({ eventId, m, me, bestOf, busy, act, onClose }: {
-  eventId: string; m: ConsoleMatch; me: string; bestOf: 2 | 3; busy: boolean; act: (a: Action) => void; onClose: () => void;
+export function MatchConsole({ eventId, m, me, host, bestOf, busy, act, onClose }: {
+  eventId: string; m: ConsoleMatch; me: string; host: boolean; bestOf: 2 | 3; busy: boolean; act: (a: Action) => void; onClose: () => void;
 }) {
   const running = m.status === 'in_progress';
   const game = (m.games?.length ?? 0) + 1;
@@ -249,11 +239,8 @@ export function MatchConsole({ eventId, m, me, bestOf, busy, act, onClose }: {
       )}
       {!running && (
         <div className="lc-over">
-          <div className="kicker">{m.status === 'completed' ? 'RESULT LOGGED' : 'MATCH OVER // BOTH PLAYERS CONFIRM'}</div>
-          <MatchOutcome m={m} me={me} busy={busy} act={act} bestOf={bestOf} />
-          {m.status === 'awaiting_confirmation' && !m.manual && !!m.games?.length && (
-            <button className="linkbtn mono" disabled={busy} onClick={() => act({ type: 'gameUndo', id: m.id })}>UNDO LAST GAME · KEEP PLAYING</button>
-          )}
+          <div className="kicker">{m.status === 'completed' ? 'RESULT LOGGED' : 'MATCH OVER // CONFIRM THE RESULT'}</div>
+          <MatchOutcome m={m} me={me} host={host} busy={busy} act={act} bestOf={bestOf} />
           <button className="btn ghost" onClick={onClose}>Close</button>
         </div>
       )}
@@ -261,11 +248,11 @@ export function MatchConsole({ eventId, m, me, bestOf, busy, act, onClose }: {
         <div className="lc-over" onClick={() => setSheet(false)}>
           <div className="col" style={{ gap: 10, width: '100%' }} onClick={(e) => e.stopPropagation()}>
             <div className="kicker">{bestOf === 3 ? 'BEST OF 3 · FIRST TO 2' : 'LEAGUE · 2 GAMES · 1–1 IS A DRAW'}</div>
-            <MatchOutcome m={m} me={me} busy={busy} act={act} bestOf={bestOf} />
+            <MatchOutcome m={m} me={me} host={host} busy={busy} act={act} bestOf={bestOf} />
             {running && !!m.games?.length && (
               <button className="btn ghost" disabled={busy} onClick={() => { act({ type: 'gameUndo', id: m.id }); setSheet(false); }}>Undo game {m.games.length}</button>
             )}
-            {running && <ManualScore m={m} me={me} bestOf={bestOf} busy={busy} act={(a) => { act(a); setSheet(false); }} />}
+            {running && <ManualScore m={m} me={me} host={host} bestOf={bestOf} busy={busy} act={(a) => { act(a); setSheet(false); }} />}
             <button className="btn" onClick={() => setSheet(false)}>Back to the table</button>
           </div>
         </div>
@@ -274,15 +261,15 @@ export function MatchConsole({ eventId, m, me, bestOf, busy, act, onClose }: {
   );
 }
 /** Fallback: type the final score (no game data is kept). The other player still confirms. */
-export function ManualScore({ m, me, bestOf, busy, act }: { m: ConsoleMatch; me: string | null; bestOf: 2 | 3; busy: boolean; act: (a: Action) => void }) {
+export function ManualScore({ m, me, host, bestOf, busy, act }: { m: ConsoleMatch; me: string | null; host?: boolean; bestOf: 2 | 3; busy: boolean; act: (a: Action) => void }) {
   const [open, setOpen] = useState(false);
-  if (me !== m.a && me !== m.b) return null;
-  const meA = me === m.a;
+  if (me !== m.a && me !== m.b && !host) return null;
+  const meA = me !== m.b;
   const opts: [number, number][] = bestOf === 2 ? [[2, 0], [1, 1], [0, 2]] : [[2, 0], [2, 1], [1, 2], [0, 2]];
   if (!open) return <button className="linkbtn mono" onClick={() => setOpen(true)}>REPORT FINAL SCORE MANUALLY</button>;
   return (
     <div className="col" style={{ gap: 6 }}>
-      <span className="note mono">YOUR SCORE FIRST · THE OTHER PLAYER CONFIRMS</span>
+      <span className="note mono">{me === m.a || me === m.b ? 'YOUR SCORE FIRST' : `${nameOf(m.a)} FIRST`} · THEN ONE TAP CONFIRMS</span>
       <div className={bestOf === 2 ? 'grid3' : 'grid4'}>
         {opts.map(([mine, theirs]) => (
           <button key={`${mine}${theirs}`} className="btn" style={{ padding: 0 }} disabled={busy}

@@ -288,7 +288,7 @@ export function App() {
           {toast.text}
         </button>
       )}
-      {consoleMatch && snap && me && <MatchConsole eventId={snap.id} m={consoleMatch.m} me={me} bestOf={consoleMatch.bestOf} busy={busy} act={(x) => void act(x)} onClose={() => setCounter(null)} />}
+      {consoleMatch && snap && me && <MatchConsole eventId={snap.id} m={consoleMatch.m} me={me} host={!!s && s.host === me} bestOf={consoleMatch.bestOf} busy={busy} act={(x) => void act(x)} onClose={() => setCounter(null)} />}
       {ops && s && me && <OperatorPanel s={s} me={me} act={(x) => void act(x)} busy={busy} onClose={() => setOps(false)} />}
       {overlay && (
         <button className="overlay" onClick={() => setAnnSeen(overlay.seq)}>

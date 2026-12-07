@@ -4,7 +4,7 @@
 // on the last committed state to display time-based transitions before they are committed.
 import { DEFAULT_DRAFT as D, Pos, cardsLeft, pickDurationMs, pickIndex, nextPosition, totalPicks, dirLabel } from '../domain/draft';
 import { Match, Round, GameRec, Score, roundRobin, standings } from '../domain/league';
-import { BestOf, wins, gameNo, isOver, validManual, sideOf, bothConfirmed } from '../domain/play';
+import { BestOf, wins, gameNo, isOver, validManual } from '../domain/play';
 import { KoKey, KoMatch, Playoff, finalFrom, playoffRound, playoffAdvance, bracketFor } from '../domain/knockout';
 import { tally, resolveRound } from '../domain/vote';
 import { FORMATS, CUBES, formatValidFor, formatName, cutSize, validN, MAX_PLAYERS, MIN_PLAYERS, FormatId } from '../domain/event';
@@ -389,15 +389,9 @@ function botsAct(s: EventState, sec: Secret, ctx: Ctx, tel: Tel[]) {
         finalize(s, ref, { ...m, startedAt: m.startedAt ?? ctx.now, games, reportedAt: ctx.now } as AnyMatch, w, ctx, tel, 'SIMULATED');
         changed = true; break;
       }
-      if (m.status === 'awaiting_confirmation') {
-        const conf = { ...(m.conf ?? {}) };
-        if (isBot(m.a) && !conf.a) conf.a = true;
-        if (isBot(m.b) && !conf.b) conf.b = true;
-        if (conf.a !== m.conf?.a || conf.b !== m.conf?.b) {
-          if (bothConfirmed(conf)) finalize(s, ref, m, m.score!, ctx, tel, 'CONFIRMED');
-          else saveMatch(s, ref, { ...m, conf } as AnyMatch, ctx, tel, null);
-          changed = true; break;
-        }
+      if (m.status === 'awaiting_confirmation' && m.score && (isBot(m.a) || isBot(m.b))) {
+        finalize(s, ref, m, m.score, ctx, tel, 'CONFIRMED');
+        changed = true; break;
       }
     }
     if (!changed) return;
@@ -566,7 +560,7 @@ export function apply(state: EventState, secret: Secret, action: Action, ctx: Ct
         tel.push({ type: 'game_ended', data: { match: ref.id, game: n, winner, by, lifeA: gl?.life[0] ?? null, lifeB: gl?.life[1] ?? null, ms: rec.endedAt - rec.startedAt, player: p } });
         if (isOver(next, ref.bestOf)) {
           saveMatch(s, ref, { ...next, status: 'awaiting_confirmation', score: w, reportedAt: ctx.now, reportedBy: p, conf: {} } as AnyMatch, ctx, tel,
-            `${ref.label} // GAME ${n} → ${nameOf(winner)} · FINAL ${w.a}–${w.b} — AWAITING BOTH CONFIRMATIONS`);
+            `${ref.label} // GAME ${n} → ${nameOf(winner)} · FINAL ${w.a}–${w.b} — AWAITING CONFIRMATION`);
           tel.push({ type: 'match_reported', data: { match: ref.id, a: w.a, b: w.b, player: p, by: 'games' } });
         } else {
           saveMatch(s, ref, { ...next, gameStartedAt: ctx.now } as AnyMatch, ctx, tel,
@@ -590,35 +584,31 @@ export function apply(state: EventState, secret: Secret, action: Action, ctx: Ct
         break;
       }
       case 'matchReport': {
-        // manual fallback: the final score typed in, the reporter's confirmation included
+        // manual fallback: the final score typed in; one confirmation tap still follows
         const p = need(); const ref = findMatch(s, action.id), m = ref.m;
-        if (!inMatch(m, p)) refuse('NOT_YOUR_MATCH');
+        if (!inMatch(m, p) && p !== s.host) refuse('NOT_YOUR_MATCH');
         if (m.status !== 'in_progress') refuse('MATCH_NOT_RUNNING');
         if (!validManual(action.a, action.b, ref.bestOf)) refuse('INVALID_SCORE');
-        const side = sideOf(m, p)!;
-        saveMatch(s, ref, { ...m, status: 'awaiting_confirmation', score: { a: action.a, b: action.b }, manual: true, reportedAt: ctx.now, reportedBy: p, conf: { [side]: true } } as AnyMatch, ctx, tel,
-          `${ref.label} // OUTCOME LOGGED ${action.a}–${action.b} — AWAITING ${nameOf(side === 'a' ? m.b : m.a)}`);
+        saveMatch(s, ref, { ...m, status: 'awaiting_confirmation', score: { a: action.a, b: action.b }, manual: true, reportedAt: ctx.now, reportedBy: p, conf: {} } as AnyMatch, ctx, tel,
+          `${ref.label} // OUTCOME LOGGED ${action.a}–${action.b} — AWAITING CONFIRMATION`);
         tel.push({ type: 'match_reported', data: { match: ref.id, a: action.a, b: action.b, player: p, by: 'manual' } });
         beep(s, 660, 0.1, 'sine');
         break;
       }
       case 'matchConfirm': {
+        // one tap confirms for both players (one phone per table is enough)
         const p = need(); const ref = findMatch(s, action.id), m = ref.m;
         if (m.status !== 'awaiting_confirmation' || !m.score) refuse('NOTHING_TO_CONFIRM');
-        const side = sideOf(m, p);
-        if (!side) refuse('NOT_YOUR_MATCH');
-        if (m.conf?.[side!]) refuse('ALREADY_CONFIRMED');
-        const conf = { ...(m.conf ?? {}), [side!]: true };
+        if (!inMatch(m, p) && p !== s.host) refuse('NOT_YOUR_MATCH');
         tel.push({ type: 'match_confirmed', data: { match: ref.id, player: p } });
-        if (bothConfirmed(conf)) finalize(s, ref, { ...m, conf } as AnyMatch, m.score!, ctx, tel, 'CONFIRMED BY BOTH');
-        else { saveMatch(s, ref, { ...m, conf } as AnyMatch, ctx, tel, `${ref.label} // ${nameOf(p)} CONFIRMED ${m.score!.a}–${m.score!.b}`); beep(s, 660, 0.1, 'sine'); }
+        finalize(s, ref, m, m.score!, ctx, tel, 'CONFIRMED');
         break;
       }
       case 'matchDispute': {
         // a player disagrees with the final result: back to play (the last game reopens, or the typed score is cleared)
         const p = need(); const ref = findMatch(s, action.id), m = ref.m;
         if (m.status !== 'awaiting_confirmation') refuse('NOTHING_TO_CONFIRM');
-        if (!inMatch(m, p)) refuse('NOT_YOUR_MATCH');
+        if (!inMatch(m, p) && p !== s.host) refuse('NOT_YOUR_MATCH');
         const games = m.games ?? [];
         const reopen = !m.manual && games.length ? games.slice(0, -1) : games;
         const last = !m.manual && games.length ? games[games.length - 1] : null;

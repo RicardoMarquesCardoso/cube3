@@ -11,3 +11,4 @@
 .lc-conf span{font-size:11px;letter-spacing:.1em;color:var(--dim);border:1px dashed var(--line2);padding:8px;text-align:center}.lc-conf span.ok{color:var(--a);border:1px solid var(--a)}
 .lc-prompt{z-index:80}.lc-over{z-index:90}.lc-err{z-index:85}
 body:has(.lc-over) .x3q,body:has(.lc-over) .x3r,body:has(.lc-over) .x3t,body:has(.lc-prompt) .x3q,body:has(.lc-prompt) .x3r{display:none!important}
+.mrow.oprow{cursor:pointer;border-color:var(--line2)}.mrow.oprow:hover,.mrow.oprow:focus-visible{border-color:var(--a)}

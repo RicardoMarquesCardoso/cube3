@@ -300,12 +300,12 @@ export function Draft({ s, me, now, act, busy }: Ctx) {
 }
 
 // ───────── league ─────────
-const STATUS: Record<string, string> = { ready: 'AWAITING START', in_progress: 'MATCH CLOCK RUNNING', awaiting_confirmation: 'AWAITING BOTH CONFIRMATIONS', completed: 'OUTCOME LOGGED' };
+const STATUS: Record<string, string> = { ready: 'AWAITING START', in_progress: 'MATCH CLOCK RUNNING', awaiting_confirmation: 'AWAITING CONFIRMATION', completed: 'OUTCOME LOGGED' };
 const clock = (ms: number) => { const m = Math.max(0, Math.floor(ms / 60000)); return `${Math.floor(m / 60)}:${N2(m % 60)}`; };
 const gameWins = (m: ConsoleMatch) => ({ a: (m.games ?? []).filter((g) => g.winner === m.a).length, b: (m.games ?? []).filter((g) => g.winner === m.b).length });
 /** Controls shared by league and knockout matches for the two players in it. */
-function MatchControls({ m, me, busy, act, openCounter, bestOf }: { m: ConsoleMatch; bestOf: 2 | 3 } & Pick<Ctx, 'me' | 'act' | 'busy' | 'openCounter'>) {
-  const inIt = me === m.a || me === m.b;
+function MatchControls({ m, me, busy, act, openCounter, bestOf, host }: { m: ConsoleMatch; bestOf: 2 | 3; host?: boolean } & Pick<Ctx, 'me' | 'act' | 'busy' | 'openCounter'>) {
+  const inIt = me === m.a || me === m.b || !!host;
   if (!inIt) return null;
   if (m.status === 'ready') return <button className="btn solid" disabled={busy} onClick={() => { act({ type: 'matchStart', id: m.id }); openCounter(m.id); }}>Start match</button>;
   if (m.status === 'in_progress') {
@@ -313,19 +313,18 @@ function MatchControls({ m, me, busy, act, openCounter, bestOf }: { m: ConsoleMa
     return (
       <div className="col" style={{ gap: 8 }}>
         <button className="btn solid lifebtn" onClick={() => openCounter(m.id)}>Open match console · game {n}</button>
-        <ManualScore m={m} me={me} bestOf={bestOf} busy={busy} act={act} />
+        <ManualScore m={m} me={me} host={host} bestOf={bestOf} busy={busy} act={act} />
       </div>
     );
   }
-  if (m.status === 'awaiting_confirmation') return <MatchOutcome m={m} me={me} busy={busy} act={act} bestOf={bestOf} />;
+  if (m.status === 'awaiting_confirmation') return <MatchOutcome m={m} me={me} host={host} busy={busy} act={act} bestOf={bestOf} />;
   return null;
 }
 function MatchCard({ m, me, now, act, busy, openCounter }: { m: Match } & Pick<Ctx, 'me' | 'now' | 'act' | 'busy' | 'openCounter'>) {
   const meA = m.a === me, opp = meA ? m.b : m.a;
   const w = m.score ?? (m.status === 'in_progress' ? gameWins(m) : null);
   const score = w ? (meA ? `${w.a}–${w.b}` : `${w.b}–${w.a}`) : 'VS';
-  const mine = meA ? 'a' : 'b';
-  const lab = m.status === 'awaiting_confirmation' && !m.conf?.[mine] ? 'CONFIRM OUTCOME' : m.status === 'in_progress' ? `GAME ${(m.games?.length ?? 0) + 1}` : STATUS[m.status];
+  const lab = m.status === 'awaiting_confirmation' ? 'CONFIRM OUTCOME' : m.status === 'in_progress' ? `GAME ${(m.games?.length ?? 0) + 1}` : STATUS[m.status];
   return (
     <div className="panel hot col" style={{ gap: 10, padding: 14 }}>
       <div className="mono row" style={{ fontSize: 10, color: 'var(--mute)', letterSpacing: '.14em' }}>
@@ -366,6 +365,7 @@ export function League(c: Ctx) {
   const { s, me, now, act, busy } = c;
   const L = s.league!, n = L.round + 1, cur = L.matches.filter((m) => m.round === n);
   const mine = cur.find((m) => m.a === me || m.b === me);
+  const isOp = !!me && s.host === me;
   const others = cur.filter((m) => m !== mine);
   const bye = L.schedule[L.round]?.bye ?? null;
   const cut = cutSize(s.players.length);
@@ -386,16 +386,22 @@ export function League(c: Ctx) {
       )}
       {mine && <MatchCard m={mine} {...c} />}
       <div className="col" style={{ gap: 6 }}>
-        {others.map((m) => (
-          <div key={m.id} className="mrow mono">
+        {others.map((m) => {
+          const op = isOp && m.status !== 'completed';
+          const run = () => { if (m.status === 'ready') act({ type: 'matchStart', id: m.id }); c.openCounter(m.id); };
+          const live = m.status === 'in_progress' ? gameWins(m) : null;
+          return (
+          <div key={m.id} className={`mrow mono ${op ? 'oprow' : ''}`} role={op ? 'button' : undefined} tabIndex={op ? 0 : undefined}
+            onClick={op ? run : undefined} aria-label={op ? `Run table ${m.table} as operator` : undefined}>
             <span style={{ color: 'var(--dim)' }}>T{m.table}</span><span>{nameOf(m.a)}</span>
-            <span className="acc" style={{ textAlign: 'center' }}>{m.score ? `${m.score.a}–${m.score.b}` : 'VS'}</span>
+            <span className="acc" style={{ textAlign: 'center' }}>{m.score ? `${m.score.a}–${m.score.b}` : live ? `${live.a}–${live.b}` : 'VS'}</span>
             <span className="r">{nameOf(m.b)}</span>
             <span className="st" style={{ color: m.status === 'completed' ? 'var(--dim)' : 'var(--a)' }}>
-              {m.status === 'completed' ? 'COMPLETED' : m.status === 'ready' ? 'READY' : m.status === 'awaiting_confirmation' ? 'CONFIRMING' : `LIVE ${m.startedAt ? clock(now - m.startedAt) : ''}`}
+              {m.status === 'completed' ? 'COMPLETED' : m.status === 'ready' ? (op ? 'START ›' : 'READY') : m.status === 'awaiting_confirmation' ? (op ? 'CONFIRM ›' : 'CONFIRMING') : `${op ? 'OPEN › ' : 'LIVE '}${m.startedAt ? clock(now - m.startedAt) : ''}`}
             </span>
           </div>
-        ))}
+          );
+        })}
       </div>
       {bye && bye !== me && (
         <div className="mrow mono" style={{ gridTemplateColumns: '1fr auto' }}>
@@ -413,11 +419,11 @@ export function League(c: Ctx) {
 }
 
 // ───────── knockout ─────────
-function KoCard({ m, label, me, act, busy, openCounter }: { m: KoMatch; label: string } & Pick<Ctx, 'me' | 'act' | 'busy' | 'openCounter'>) {
+function KoCard({ m, label, me, act, busy, openCounter, host }: { m: KoMatch; label: string; host?: boolean } & Pick<Ctx, 'me' | 'act' | 'busy' | 'openCounter'>) {
   const done = m.status === 'completed';
   const side = (id: string) => `side ${done ? (m.winner === id ? 'win' : 'lose') : ''}`;
   const n = (m.games?.length ?? 0) + 1;
-  const status = m.status === 'in_progress' ? (n === 3 ? 'GAME 3 // SUDDEN DEATH' : `GAME ${n}`) : ({ ready: 'AWAITING START', awaiting_confirmation: 'AWAITING BOTH CONFIRMATIONS', completed: 'RESOLVED' } as Record<string, string>)[m.status] ?? m.status;
+  const status = m.status === 'in_progress' ? (n === 3 ? 'GAME 3 // SUDDEN DEATH' : `GAME ${n}`) : ({ ready: 'AWAITING START', awaiting_confirmation: 'AWAITING CONFIRMATION', completed: 'RESOLVED' } as Record<string, string>)[m.status] ?? m.status;
   const cm: ConsoleMatch = { ...m, id: m.key };
   const w = gameWins(cm);
   const mid = done ? m.scoreLabel : m.score ? `${m.score.a}–${m.score.b}` : m.status === 'in_progress' ? `${w.a}–${w.b}` : 'VS';
@@ -429,7 +435,7 @@ function KoCard({ m, label, me, act, busy, openCounter }: { m: KoMatch; label: s
         <b className="mono acc">{mid}</b>
         <span className={side(m.b)}>{nameOf(m.b)}<small className="mono" style={{ fontSize: 10, color: 'var(--dim)' }}> #{m.seedB}</small></span>
       </div>
-      <MatchControls m={cm} me={me} busy={busy} act={act} openCounter={openCounter} bestOf={3} />
+      <MatchControls m={cm} me={me} busy={busy} act={act} openCounter={openCounter} bestOf={3} host={host} />
     </div>
   );
 }
@@ -439,11 +445,11 @@ export function Knockout(c: Ctx) {
     <div className="col">
       <div className="mono kicker">// ELIMINATION PROTOCOL</div>
       <h1>ONE PLAYER WILL REMAIN.</h1>
-      {po && po.keys.map((key) => k.tb?.[key] && <KoCard key={key} m={k.tb[key]} label={`TIEBREAK R${k.tb[key].po} // SHARED #${po.seed}`} {...c} />)}
+      {po && po.keys.map((key) => k.tb?.[key] && <KoCard key={key} m={k.tb[key]} label={`TIEBREAK R${k.tb[key].po} // SHARED #${po.seed}`} {...c} host={c.me === c.s.host} />)}
       {po && !po.done && po.byes.length > 0 && <div className="pending mono">{`TIEBREAK BYE // ${po.byes.map(nameOf).join(' \u00B7 ')}`}</div>}
-      {k.sf1 && <KoCard m={k.sf1} label="SEMIFINAL // 1 VS 4" {...c} />}
-      {k.sf2 && <KoCard m={k.sf2} label="SEMIFINAL // 2 VS 3" {...c} />}
-      {k.final ? <KoCard m={k.final} label={k.sf1 ? 'FINAL' : 'FINAL // 1 VS 2'} {...c} />
+      {k.sf1 && <KoCard m={k.sf1} label="SEMIFINAL // 1 VS 4" {...c} host={c.me === c.s.host} />}
+      {k.sf2 && <KoCard m={k.sf2} label="SEMIFINAL // 2 VS 3" {...c} host={c.me === c.s.host} />}
+      {k.final ? <KoCard m={k.final} label={k.sf1 ? 'FINAL' : 'FINAL // 1 VS 2'} {...c} host={c.me === c.s.host} />
         : <div className="pending mono">{po && !po.done ? 'BRACKET // AWAITING TIEBREAK' : 'FINAL // AWAITING SEMIFINAL OUTCOMES'}</div>}
     </div>
   );
