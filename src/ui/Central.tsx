@@ -14,6 +14,7 @@ import type { SwissStanding } from '../domain/swiss';
 import { photoOf, tone, Background } from './Fx';
 import { qrMatrix, qrPath } from '../domain/qr';
 import { commentary, recap, Line } from '../shared/commentary';
+import { feedOf, FeedMatch, FeedItem, EDGE } from './feed';
 
 /** The app's own address (no #central), so phones scanning the TV land on the app. */
 const appUrl = () => { try { return `${location.origin}${location.pathname}${location.search}`; } catch { return 'https://ricardomarquescardoso.github.io/cube3/'; } };
@@ -27,18 +28,6 @@ function Qr({ text, size }: { text: string; size: string }) {
   );
 }
 /** Life curve of the game in progress: [seconds, life a, life b]. */
-function TvCurve({ curve, tall }: { curve: [number, number, number][]; tall?: boolean }) {
-  if (curve.length < 2) return null;
-  const T = Math.max(60, curve[curve.length - 1][0]), top = Math.max(20, ...curve.flatMap((p) => [p[1], p[2]])), lo = Math.min(0, ...curve.flatMap((p) => [p[1], p[2]]));
-  const X = (t: number) => (t / T) * 100, Y = (v: number) => 38 - ((v - lo) / (top - lo || 1)) * 36;
-  const pts = (k: 1 | 2) => curve.map((p, i) => `${i ? 'L' : 'M'}${X(p[0]).toFixed(2)} ${Y(p[k]).toFixed(2)}`).join('') + `L100 ${Y(curve[curve.length - 1][k]).toFixed(2)}`;
-  return (
-    <svg className={`tv-curve ${tall ? 'tall' : ''}`} viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true">
-      <line x1="0" x2="100" y1={Y(0)} y2={Y(0)} className="z" /><line x1="0" x2="100" y1={Y(20)} y2={Y(20)} className="g" />
-      <path d={pts(1)} className="a" /><path d={pts(2)} className="b" />
-    </svg>
-  );
-}
 /** Browser voice for special moments only (opening, draft, play, final, champion). */
 function speak(text: string) {
   try {
@@ -319,23 +308,54 @@ function TvDeck({ s, now }: { s: EventState; now: number }) {
   );
 }
 
-/** One table: both players, games score, life totals and life curve of the game in progress. */
+/** Life as a row of 20 cells (one per point), coloured by danger; more than 20 keeps it full. */
+function LifeBar({ life }: { life: number }) {
+  const on = Math.max(0, Math.min(20, life)), lvl = life <= EDGE ? 'crit' : life <= 10 ? 'warn' : '';
+  return <div className={`tv-lb ${lvl}`} aria-hidden="true">{Array.from({ length: 20 }, (_, i) => <i key={i} className={i < on ? 'on' : ''} />)}</div>;
+}
+function TvSide({ id, life, wins, right, lose, lit, feature }: { id: string; life: number | null; wins: number; right?: boolean; lose?: boolean; lit?: boolean; feature?: boolean }) {
+  return (
+    <div className={`tv-sd ${right ? 'r' : ''} ${lose ? 'lose' : ''}`}>
+      <div className="tv-sd-top">
+        <Face id={id} size={feature ? 140 : 76} lit={lit} />
+        <div className="tv-sd-id"><b>{nameOf(id)}</b><span className="tv-pips" aria-label={`${wins} games won`}>{[0, 1].map((i) => <i key={i} className={i < wins ? 'on' : ''} />)}</span></div>
+      </div>
+      {life !== null && (
+        <div className={`tv-sd-life ${life <= EDGE ? 'crit' : life <= 10 ? 'warn' : ''}`}>
+          <em>{life}</em><LifeBar life={life} />
+        </div>
+      )}
+    </div>
+  );
+}
+/** One table: each player on their own side (photo, name, games won, life with a 20-cell bar); the games score alone in the middle. */
 function TvTable({ label, m, live, now, feature }: { label: string; m: Match | KoMatch; live?: net.EventLives[string]; now: number; feature?: boolean }) {
   const g = m.games ?? [], wa = g.filter((x) => x.winner === m.a).length, wb = g.filter((x) => x.winner === m.b).length;
   const n = g.length + 1, running = m.status === 'in_progress';
   const life = running && live && live.game === n ? live.life : null;
-  const score = m.score ? `${m.score.a}–${m.score.b}` : running ? `${wa}–${wb}` : 'VS';
   const winner = 'winner' in m ? m.winner : m.status === 'completed' && m.score ? (m.score.a > m.score.b ? m.a : m.score.b > m.score.a ? m.b : null) : null;
-  const st = m.status === 'ready' ? 'AWAITING START' : running ? `GAME ${n}${m.startedAt ? ` · ${clock(now - m.startedAt)}` : ''}` : m.status === 'awaiting_confirmation' ? 'CONFIRMING' : 'FINAL';
+  const st = m.status === 'ready' ? 'AWAITING START' : running ? `GAME ${n}${m.gameStartedAt ? ` · ${clock(now - m.gameStartedAt)}` : ''}` : m.status === 'awaiting_confirmation' ? 'CONFIRMING' : 'FINAL';
+  const edge = !!life && Math.min(life[0], life[1]) <= EDGE;
+  const mid = m.score ? `${m.score.a}–${m.score.b}` : running ? `${wa}–${wb}` : 'VS';
   return (
-    <div className={`tv-table ${running ? 'run' : ''} ${feature ? 'feature' : ''} ${m.status === 'completed' ? 'done' : ''}`}>
-      <div className="tv-table-head"><span>{label}</span><span className={running ? 'acc' : ''}>{st}</span></div>
-      <div className="tv-table-body">
-        <div className={`tv-side ${winner === m.b ? 'lose' : ''}`}><Face id={m.a} size={feature ? 120 : 78} lit={running || winner === m.a} /><b>{nameOf(m.a)}</b>{life && <em className={life[0] <= 5 ? 'low' : ''}>{life[0]}</em>}</div>
-        <div className="tv-score">{score}</div>
-        <div className={`tv-side r ${winner === m.a ? 'lose' : ''}`}>{life && <em className={life[1] <= 5 ? 'low' : ''}>{life[1]}</em>}<b>{nameOf(m.b)}</b><Face id={m.b} size={feature ? 120 : 78} lit={running || winner === m.b} /></div>
+    <div className={`tv-table ${running ? 'run' : ''} ${edge ? 'edge' : ''} ${feature ? 'feature' : ''} ${m.status === 'completed' ? 'done' : ''}`}>
+      <div className="tv-table-head"><span>{label}</span><span className={running ? 'acc' : ''}>{running && <i className="tv-dot" />}{st}{edge ? ' · ON THE EDGE' : ''}</span></div>
+      <div className="tv-tb">
+        <TvSide id={m.a} life={life ? life[0] : null} wins={wa} lose={winner === m.b} lit={running || winner === m.a} feature={feature} />
+        <div className="tv-mid"><b>{mid}</b><small>{running ? 'GAMES' : m.score ? 'FINAL' : ''}</small></div>
+        <TvSide id={m.b} life={life ? life[1] : null} wins={wb} right lose={winner === m.a} lit={running || winner === m.b} feature={feature} />
       </div>
-      {life && live?.curve && <TvCurve curve={live.curve} tall={feature} />}
+    </div>
+  );
+}
+const hms = (t: number) => new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+function TvFeed({ items }: { items: FeedItem[] }) {
+  return (
+    <div className="tv-feed">
+      <div className="tv-feed-head"><span><i className="tv-dot" />LIVE FEED</span><span>FROM THE TABLES · LIFE AND GAMES ONLY</span></div>
+      {items.length ? items.map((x, i) => (
+        <div key={x.key} className={`tv-fd ${x.tone ?? ''} ${i === 0 ? 'new' : ''}`}><span>{hms(x.at)}</span><span>{x.tag}</span><span>{x.text}</span></div>
+      )) : <div className="tv-fd"><span /><span /><span>NO DATA YET. THE TABLES ARE BEING OBSERVED.</span></div>}
     </div>
   );
 }
@@ -345,12 +365,13 @@ function TvLeague({ s, now, lives }: { s: EventState; now: number; lives: net.Ev
   const bye = L.schedule[L.round]?.bye;
   const rows = rankRows(s), cut = Math.max(1, cutFor(f, s.players.length));
   const odds = swiss ? null : advanceOdds(s.players, L.schedule, L.matches, cut, lives);
+  const feed = useMemo(() => feedOf(cur.map((m): FeedMatch => ({ ...m, tag: `T${m.table}` })), lives, nameOf), [cur, lives]); // eslint-disable-line
   return (
     <div className="tv-split wide">
-      <div className="tv-col">
-        <div className="tv-kicker">{swiss ? 'SWISS ' : ''}ROUND {r}/{totalRounds(L)} · {cur.filter((m) => m.status === 'completed').length}/{cur.length} TABLES DONE</div>
-        <div className="tv-tables">{cur.map((m) => <TvTable key={m.id} label={`TABLE ${m.table}`} m={m} live={lives[m.id]} now={now} />)}</div>
-        {bye && <div className="tv-note big">BYE // {nameOf(bye)} {swiss ? '— 2–0 WIN' : '— NO POINTS'}</div>}
+      <div className="tv-col fill">
+        <div className="tv-kicker">{swiss ? 'SWISS ' : ''}ROUND {r}/{totalRounds(L)} · {cur.filter((m) => m.status === 'completed').length}/{cur.length} TABLES DONE{bye ? ` · BYE // ${nameOf(bye)} ${swiss ? '(2–0 WIN)' : '(NO POINTS)'}` : ''}</div>
+        <div className="tv-tables rows">{cur.map((m) => <TvTable key={m.id} label={`TABLE ${m.table}`} m={m} live={lives[m.id]} now={now} />)}</div>
+        <TvFeed items={feed} />
       </div>
       <div className="tv-std">
         <div className="tv-std-row head"><span>#</span><span>SUBJECT</span><span>P</span><span>W-D-L</span><span>PTS</span><span>{swiss ? 'BH' : 'ADV'}</span></div>
@@ -375,6 +396,8 @@ function TvKo({ s, now, lives }: { s: EventState; now: number; lives: net.EventL
   const live = all.filter((m) => m.status === 'in_progress');
   const feature = live.find((m) => (m.games?.length ?? 0) === 2) ?? (k.final && k.final.status !== 'completed' ? k.final : live[0])
     ?? all.find((m) => m.status === 'ready' || m.status === 'awaiting_confirmation');
+  const kl = useMemo(() => Object.fromEntries(all.map((m) => [m.key, { ...m, id: m.key }])), [all]); // eslint-disable-line
+  const feed = useMemo(() => feedOf(all.map((m): FeedMatch => ({ ...m, id: m.key, tag: koTag(s, m.key) })), lives, nameOf, 6), [kl, lives]); // eslint-disable-line
   let groups: { title: string; ms: KoMatch[] }[];
   if (k.el) {
     groups = Array.from({ length: k.el.rounds }, (_, i) => i + 1).map((r) => ({
@@ -390,10 +413,11 @@ function TvKo({ s, now, lives }: { s: EventState; now: number; lives: net.EventL
   }
   return (
     <div className="tv-split wide">
-      <div className="tv-col">
+      <div className="tv-col fill">
         <div className="tv-kicker">ONE PLAYER WILL REMAIN</div>
         {feature ? <TvTable label={`${koLabel(s, feature.key)}${(feature.games?.length ?? 0) === 2 && feature.status === 'in_progress' ? ' // GAME 3 · SUDDEN DEATH' : ''}`} m={feature} live={lives[feature.key]} now={now} feature />
           : <h1>AWAITING THE NEXT MATCH.</h1>}
+        <TvFeed items={feed} />
       </div>
       <div className="tv-bracket">{groups.map((g) => (
         <div key={g.title} className="tv-round"><div className="tv-kicker">{g.title}</div>
@@ -402,6 +426,14 @@ function TvKo({ s, now, lives }: { s: EventState; now: number; lives: net.EventL
       ))}</div>
     </div>
   );
+}
+/** short tag for the feed: SF1, SF2, FINAL, TB, QF1… */
+function koTag(s: EventState, key: string) {
+  if (key === 'final') return 'FINAL';
+  if (key === 'sf1' || key === 'sf2') return key.toUpperCase();
+  if (key.startsWith('po')) return 'TB';
+  const l = koLabel(s, key);
+  return l.split(' ').map((w) => (/^\d+$/.test(w) ? w : w[0])).join('');
 }
 /** End of the event: the champion first, then it alternates with the recap. */
 function TvEnd({ s, now, lines }: { s: EventState; now: number; lines: Line[] }) {
