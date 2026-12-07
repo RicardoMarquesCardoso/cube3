@@ -230,10 +230,18 @@ with sync_playwright() as pw:
     fa.locator('.panel.ko').get_by_role('button', name='Start match').click()
     wait_text(fb, 'GAME 1')
     top(fa, 'CONCEDE GAME'); top(fa, re.compile('TAP AGAIN'))            # G1 → fa
-    wait_text(fb, 'GAME 2')
+    fb.locator('.panel.ko', has_text='OPEN MATCH CONSOLE · GAME 2').wait_for(timeout=15000)   # the card itself, not the log
     fb.locator('.panel.ko').get_by_role('button', name=re.compile('Open match console')).click()
+    reqs = []
+    fb.on('request', lambda r: reqs.append(('REQ', (r.post_data or '')[60:260])) if r.method == 'POST' else None)
+    fb.on('response', lambda r: reqs.append(('RESP', r.text()[:200])) if r.request.method == 'POST' else None)
+    fb.on('console', lambda m: reqs.append(('console', m.type, m.text[:120])))
     top(fb, 'CONCEDE GAME'); wait_text(fb, 'TAP AGAIN')
-    top(fb, re.compile('TAP AGAIN')); wait_text(fb, 'GAME 3')          # G2 → fb (fa concedes on fb's phone)
+    top(fb, re.compile('TAP AGAIN'))
+    try: wait_text(fb, 'GAME 3')          # G2 → fb (fa concedes on fb's phone)
+    except Exception:
+        for r in reqs[-15:]: print('REQ', r)
+        raise
     wait_text(fa, 'GAME 3 · 1–1')
     shot(fa, '15-game3')
     top(fa, 'Minus 5'); top(fa, 'Minus 5'); top(fa, 'Minus 5'); top(fa, 'Minus 5')
