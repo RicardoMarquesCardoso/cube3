@@ -17,6 +17,7 @@ import { commentary, recap, Line, Recap } from '../shared/commentary';
 import { feedOf, FeedMatch, FeedItem, EDGE } from './feed';
 import { stadiumSeats } from './seats';
 import { useNarrator, NarratorStrip } from './Narrator';
+import { useMoments, TvMoment } from './Moments';
 
 /** The app's own address (no #central), so phones scanning the TV land on the app. */
 const appUrl = () => { try { return `${location.origin}${location.pathname}${location.search}`; } catch { return 'https://ricardomarquescardoso.github.io/cube3/'; } };
@@ -104,6 +105,8 @@ export function Central() {
   }, [snap, sound]);
   // the narrator: THE CUBE says and writes its lines (voice only after the sound click, and while VOICE is ON)
   const narr = useNarrator(snap?.state ?? null, net.now(), sound && voice);
+  // big moments when a match is decided: the player in large, with their own phrase
+  const moment = useMoments(snap?.state ?? null, net.now());
 
   const now = net.now();
   const s = snap ? advance(snap.state, now) : null;
@@ -147,6 +150,7 @@ export function Central() {
         {s.phase === 'ko' && <TvKo s={s} now={now} lives={lives} />}
         {s.phase === 'champion' && <TvEnd s={s} now={now} lines={lines} />}
         {s.phase === 'cancelled' && <div className="tv-center"><h1>PROTOCOL TERMINATED.</h1></div>}
+        {moment.cur && (s.phase === 'league' || s.phase === 'ko') && <TvMoment shown={moment.cur} t={moment.t} s={s} lives={lives} />}
       </main>
       {s.phase !== 'lobby' && <NarratorStrip view={narr} />}
       <footer className="tv-ticker" aria-live="polite">

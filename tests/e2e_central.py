@@ -6,6 +6,7 @@ from playwright.sync_api import sync_playwright
 BASE = 'http://localhost:8787'
 SHOTS = '.shots'; os.makedirs(SHOTS, exist_ok=True)
 errors = []
+import atexit; atexit.register(lambda: errors and print('ERRORS:', errors[:6]))
 
 def post(page, body):
     return page.evaluate("""async ([dev, body]) => {
@@ -41,6 +42,7 @@ with sync_playwright() as pw:
         return c
     tv = ctx(1920, 1080).new_page(); tv.who = 'tv'
     tv.on('pageerror', lambda e: errors.append(f'tv: {e}'))
+    tv.on('console', lambda m: errors.append(f'tv console: {m.text[:600]}') if m.type == 'error' and 'favicon' not in m.text and 'Failed to load resource' not in m.text else None)
     clips = []   # recorded voice clips the TV played (voice/<clip>.mp3)
     tv.on('requestfinished', lambda r: clips.append(r.url.split('/voice/')[1]) if '/voice/' in r.url and r.url.endswith('.mp3') else None)
     phone = ctx(390, 844).new_page(); phone.dev = 'p0'; phone.who = 'gui'
@@ -70,15 +72,23 @@ with sync_playwright() as pw:
     tv.screenshot(path=f'{SHOTS}/tv-02-lobby.png')
     tv.get_by_role('button', name='Enable sound').click()
     # THE CUBE: the narrator strip says its first line when the TV links, typed in light red
-    tv.locator('.tv-narr.on').wait_for(timeout=8000)
+    # (no narrator on the lobby screen since 8d8000a: the first line shows once the election starts)
     heard = []
     def narr(tag):
         n = tv.locator('.tv-narr p')
         txt = n.get_attribute('aria-label') if n.count() else None
         if txt and txt not in heard: heard.append(txt); print(f'  CUBE [{tag}]:', txt)
         return txt
-    narr('link')
 
+    shot_mo = set()
+    def moment(kind, timeout=9, settle=2.6):   # the TV's big moment for a decided match (src/ui/Moments.tsx)
+        if kind in shot_mo: return True
+        end = time.time() + timeout
+        while time.time() < end:
+            if tv.locator(f'.tv-mo-{kind}').count():
+                time.sleep(settle); tv.screenshot(path=f'{SHOTS}/tv-mo-{kind}.png'); shot_mo.add(kind); return True
+            time.sleep(0.25)
+        return False
     def vote(choice):   # bots vote at random: wait out runoffs and 'the cube decides'
         s = act(phone, {'type': 'castVote', 'choice': choice})
         for _ in range(10):
@@ -125,6 +135,7 @@ with sync_playwright() as pw:
                 tv.screenshot(path=f'{SHOTS}/tv-07-league-live.png')
             act(phone, {'type': 'gameEnd', 'id': m['id'], 'loser': m['b'] if side == 0 else m['a']})
             act(phone, {'type': 'gameEnd', 'id': m['id'], 'loser': m['b'] if side == 0 else m['a']})
+            moment('match')
         s = state(phone)
         if s['phase'] != 'league': break
         s = act(phone, {'type': 'nextRound'})
@@ -141,7 +152,9 @@ with sync_playwright() as pw:
         m = ms[0]
         if m['status'] == 'ready': act(phone, {'type': 'matchStart', 'id': m['key']})
         act(phone, {'type': 'gameEnd', 'id': m['key'], 'loser': m['b']})
+        moment('game', 5, 0.7)
         act(phone, {'type': 'gameEnd', 'id': m['key'], 'loser': m['a']})
+        if m['key'] != 'final': moment('sudden')
         if m['key'] == 'final':
             for dA, dB in [(-4, -2), (-5, -3), (-8, -3)]:
                 post(phone, {'op': 'life', 'id': 'final', 'game': 3, 'ops': [{'side': 0, 'd': dA}, {'side': 1, 'd': dB}]}); time.sleep(3.2)
@@ -156,6 +169,8 @@ with sync_playwright() as pw:
         k = s2.get('ko') or {}
         cur = (k.get('tb') or {}).get(m['key']) or k.get(m['key'])
         if cur and cur['status'] == 'awaiting_confirmation': act(phone, {'type': 'matchConfirm', 'id': m['key']})
+        if m['key'] != 'final': moment('out')
+    print('moments on the TV:', sorted(shot_mo))
     wait_text(tv, 'PROTOCOL COMPLETE // CHAMPION', 15000)
     for _ in range(20):
         narr('champion'); time.sleep(0.5)
