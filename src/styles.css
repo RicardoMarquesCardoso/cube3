@@ -462,3 +462,34 @@ header.bar .pill{height:30px;display:inline-flex;align-items:center;line-height:
 .tv-face.wd.w2{border-color:#ff3b4d!important;box-shadow:0 0 1.6vw #ff3b4d99;animation:tvwound 1.6s ease-in-out infinite}
 @keyframes tvwound{50%{box-shadow:0 0 .6vw #ff3b4d55}}
 @media (prefers-reduced-motion:reduce){.tv-face.wd.w2{animation:none}}
+/* Spotlight backdrop "THE CUBE watching" (08/12): navy field, faint isometric lattice, cube outline behind the
+   score, red edges that wake with tension or when THE CUBE speaks; side glint on whoever is behind on life */
+.chamf{--c:1.5vw;--bc:#1C2633;position:relative;clip-path:polygon(0 0,100% 0,100% calc(100% - var(--c)),calc(100% - var(--c)) 100%,var(--c) 100%,0 calc(100% - var(--c)))}
+.chamf::before,.chamf::after{content:"";position:absolute;bottom:-2px;width:var(--c);height:var(--c);pointer-events:none;z-index:2}
+.chamf::before{left:-2px;background:linear-gradient(to top right,transparent calc(50% - 1.5px),var(--bc) calc(50% - 1.5px) calc(50% + 1.5px),transparent calc(50% + 1.5px))}
+.chamf::after{right:-2px;background:linear-gradient(to top left,transparent calc(50% - 1.5px),var(--bc) calc(50% - 1.5px) calc(50% + 1.5px),transparent calc(50% + 1.5px))}
+.tv-mini.chamf{--c:1vw}.tv-mini.run{--bc:var(--a)}.tv-mini.edge{--bc:#FF2D2D}
+.tv-spot.chamf{--bc:var(--a);background:radial-gradient(ellipse 70% 90% at 50% 45%,#0E1A2A 0%,#080C14 60%,#06080D 100%)}
+.tv-spot.edge{--bc:#FF2D2D;box-shadow:inset 0 0 2.4vw #FF2D2D33}
+.tv-spot>*:not(.tv-spot-bg){position:relative;z-index:1}
+.tv-spot-bg{position:absolute;inset:0;z-index:0;pointer-events:none;overflow:hidden}
+.tv-spot-bg::before{content:"";position:absolute;inset:0;opacity:.07;
+  background:repeating-linear-gradient(30deg,transparent 0 3.2vw,#36E3FF 3.2vw calc(3.2vw + 1px)),repeating-linear-gradient(-30deg,transparent 0 3.2vw,#36E3FF 3.2vw calc(3.2vw + 1px));
+  -webkit-mask:radial-gradient(ellipse 60% 70% at 50% 45%,transparent 25%,#000 85%);mask:radial-gradient(ellipse 60% 70% at 50% 45%,transparent 25%,#000 85%)}
+/* keep the numbers clean: a soft darkening behind the score and the two lives */
+.tv-spot-bg::after{content:"";position:absolute;inset:0;background:radial-gradient(ellipse 14% 26% at 50% 36%,#06080Dcc,transparent),radial-gradient(ellipse 14% 30% at 8% 80%,#06080Daa,transparent),radial-gradient(ellipse 14% 30% at 92% 80%,#06080Daa,transparent)}
+.tv-spot-cube{position:absolute;left:50%;top:40%;width:min(17vw,33vh);height:min(17vw,33vh);transform:translate(-50%,-50%);overflow:visible;animation:tvcube 26s ease-in-out infinite}
+.tv-spot-cube *{fill:none;vector-effect:non-scaling-stroke;stroke-linejoin:round}
+.tv-spot-cube .c-out{stroke:#36E3FF;stroke-width:1.5;opacity:.16}
+.tv-spot-cube .c-in{stroke:#36E3FF;stroke-width:1;opacity:.12}
+.tv-spot-cube .c-back{stroke:#36E3FF;stroke-width:1;opacity:.05;stroke-dasharray:3 5}
+.tv-spot-cube .c-red{stroke:#FF2D2D;stroke-width:2;opacity:.1;transition:opacity .6s,filter .6s}
+.tv-spot.edge .tv-spot-cube .c-red{opacity:.7;filter:drop-shadow(0 0 6px #FF2D2D)}
+.tv.talk .tv-spot-cube .c-red{animation:tvcubetalk 1.8s ease-in-out infinite}
+@keyframes tvcube{0%,100%{transform:translate(-50%,-50%) scale(1);opacity:.85}50%{transform:translate(-50%,-50%) scale(1.04);opacity:1}}
+@keyframes tvcubetalk{0%,100%{opacity:.25;filter:none}45%{opacity:.85;filter:drop-shadow(0 0 7px #FF2D2D)}}
+.tv-glint{position:absolute;top:12%;height:76%;width:.3vw;opacity:0;transition:opacity .8s;background:linear-gradient(to bottom,transparent,#FF2D2D 50%,transparent)}
+.tv-glint.a{left:0}.tv-glint.b{right:0}
+.tv-spot.low-a .tv-glint.a,.tv-spot.low-b .tv-glint.b{opacity:.28}
+.tv-spot.edge.low-a .tv-glint.a,.tv-spot.edge.low-b .tv-glint.b{opacity:.7;filter:drop-shadow(0 0 .4vw #FF2D2D)}
+@media (prefers-reduced-motion:reduce){.tv-spot-cube,.tv.talk .tv-spot-cube .c-red{animation:none}}

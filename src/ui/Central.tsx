@@ -137,7 +137,7 @@ export function Central() {
   }
   const f = s.format ?? 'champions';
   return (
-    <div className={`tv tv-${s.phase}`}>
+    <div className={`tv tv-${s.phase} ${narr?.speaking ? 'talk' : ''}`}>
       <Background fps={20} />
       <header className="tv-head">
         <div className="tv-logo sm">CUBE<sup>3</sup></div>
@@ -430,10 +430,13 @@ function TvSpot({ m, live, now }: { m: Match; live?: net.EventLives[string]; now
   const life: [number, number] = running ? (live && live.game === n ? live.life : [20, 20]) : m.status === 'ready' ? [20, 20] : lastLife ?? [20, 20];
   const edge = running && Math.min(life[0], life[1]) <= EDGE;
   const lvl = (x: number) => (x <= EDGE ? 'crit' : x <= 10 ? 'warn' : '');
+  // the side glint marks whoever is behind on life, only while a game is running
+  const low = running && life[0] !== life[1] ? (life[0] < life[1] ? 'low-a' : 'low-b') : '';
   const st = m.status === 'ready' ? 'AWAITING START' : running ? `GAME ${n}${m.gameStartedAt ? ` · ${clock(now - m.gameStartedAt)}` : ''}` : m.status === 'awaiting_confirmation' ? 'CONFIRMING' : 'FINAL';
   const mid = m.score ? `${m.score.a}–${m.score.b}` : `${wa}–${wb}`;
   return (
-    <div className={`tv-spot ${edge ? 'edge' : ''} ${running ? 'run' : ''}`}>
+    <div className={`tv-spot chamf ${edge ? 'edge' : ''} ${running ? 'run' : ''} ${low}`}>
+      <SpotBackdrop />
       <div className="tv-spot-head"><span>SPOTLIGHT · TABLE {m.table}{edge ? ' · ON THE EDGE' : ''}</span><span>{running && <i className="tv-dot" />}{st}</span></div>
       <div className="tv-spot-who">
         <div className="tv-spot-p"><Face id={m.a} size={150} lit life={life[0]} /><div><b>{nameOf(m.a)}</b><span className="tv-pips">{[0, 1].map((i) => <i key={i} className={i < wa ? 'on' : ''} />)}</span></div></div>
@@ -450,6 +453,22 @@ function TvSpot({ m, live, now }: { m: Match; live?: net.EventLives[string]; now
     </div>
   );
 }
+/** The Spotlight's backdrop: THE CUBE watching the duel. A cube outline behind the score, dim cyan at rest; its red
+ *  edges light up when a player is on the edge (.tv-spot.edge) and flash while THE CUBE speaks (.tv.talk). */
+function SpotBackdrop() {
+  const hex = '0,-100 86.6,-50 86.6,50 0,100 -86.6,50 -86.6,-50';
+  return (
+    <div className="tv-spot-bg" aria-hidden>
+      <svg className="tv-spot-cube" viewBox="-110 -110 220 220">
+        <polygon points={hex} className="c-out" />
+        <path d="M0,0 L-86.6,-50 M0,0 L86.6,-50 M0,0 L0,100" className="c-in" />
+        <path d="M0,-100 L0,0 M-86.6,50 L0,0 M86.6,50 L0,0" className="c-back" />
+        <path d="M-86.6,-50 L0,-100 L86.6,-50 M-86.6,50 L0,100 L86.6,50" className="c-red" />
+      </svg>
+      <i className="tv-glint a" /><i className="tv-glint b" />
+    </div>
+  );
+}
 function TvMini({ m, live, now }: { m: Match; live?: net.EventLives[string]; now: number }) {
   const g = m.games ?? [], wa = g.filter((x) => x.winner === m.a).length, wb = g.filter((x) => x.winner === m.b).length;
   const n = g.length + 1, running = m.status === 'in_progress';
@@ -459,7 +478,7 @@ function TvMini({ m, live, now }: { m: Match; live?: net.EventLives[string]; now
   const done = m.status === 'completed' || m.status === 'awaiting_confirmation';
   const wA = done && m.score ? m.score.a >= m.score.b : true, wB = done && m.score ? m.score.b >= m.score.a : true;
   return (
-    <div className={`tv-mini ${running ? 'run' : ''} ${done ? 'done' : ''} ${life && Math.min(life[0], life[1]) <= EDGE ? 'edge' : ''}`}>
+    <div className={`tv-mini chamf ${running ? 'run' : ''} ${done ? 'done' : ''} ${life && Math.min(life[0], life[1]) <= EDGE ? 'edge' : ''}`}>
       <div className="tv-mini-head"><span>TABLE {m.table}</span><span>{running && <i className="tv-dot" />}{st}</span></div>
       <div className="tv-mini-row">
         <Face id={m.a} size={64} lit={wA} dim={!wA} life={life ? life[0] : undefined} />
