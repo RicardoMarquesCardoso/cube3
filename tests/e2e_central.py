@@ -68,7 +68,7 @@ with sync_playwright() as pw:
     wait_text(tv, 'SUBJECTS ROUTED TO LOBBY', 10000)
     assert tv.locator('svg.tv-qr').count() == 1 and 'SCAN TO JOIN' in tv.locator('.tv-main').inner_text()
     tv.screenshot(path=f'{SHOTS}/tv-02-lobby.png')
-    tv.get_by_role('button', name='CLICK TO ENABLE SOUND').click()
+    tv.get_by_role('button', name='Enable sound').click()
     # THE CUBE: the narrator strip says its first line when the TV links, typed in light red
     tv.locator('.tv-narr.on').wait_for(timeout=8000)
     heard = []

@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import * as net from '../client/net';
 import { advance, EventState, rankRows, totalRounds, koAll, koLabel, KoMatch } from '../shared/engine';
 import { nameOf, isBot } from '../domain/profiles';
-import { formatName, cutFor, tiebreakShort } from '../domain/event';
+import { formatName, cutFor, tiebreakShort, describeFormat, FormatId } from '../domain/event';
 import { advanceOdds, oddsLabel } from '../domain/odds';
 import { roundName } from '../domain/bracket';
 import { dirLabel, pickIndex, totalPicks } from '../domain/draft';
@@ -134,7 +134,7 @@ export function Central() {
         <div className="tv-meta">{s.code} · {s.cube ?? '—'} · {s.format ? formatName(f) : 'FORMAT PENDING'} · {s.players.length} SUBJECTS</div>
         <div className={`tv-pill ${link}`}>{PHASE[s.phase] ?? s.phase}</div>
         <div className="tv-clock">{new Date(now).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</div>
-        {!sound && <button className="tv-sound" onClick={() => { setSound(true); tone(440, 0.2, 'sine'); try { window.speechSynthesis?.getVoices(); } catch { /* ignore */ } }}>CLICK TO ENABLE SOUND</button>}
+        {!sound && <button className="tv-sound mute" onClick={() => { setSound(true); tone(440, 0.2, 'sine'); try { window.speechSynthesis?.getVoices(); } catch { /* ignore */ } }} aria-label="Enable sound"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" /><path d="M17 9l4 6M21 9l-4 6" /></svg>SOUND</button>}
         {sound && <button className="tv-sound off" onClick={() => setVoice((x) => !x)} aria-pressed={voice}>VOICE {voice ? 'ON' : 'OFF'}</button>}
       </header>
       <main className="tv-main">
@@ -167,38 +167,57 @@ export function Central() {
 }
 
 // ───────── phases ─────────
+// Lobby (08/12): ten places, taken or waiting; the count large; the QR in its own panel.
 function TvLobby({ s, url }: { s: EventState; url: string }) {
+  const n = s.players.length, slots = Array.from({ length: 10 }, (_, i) => s.players[i] ?? null);
   return (
-    <div className="tv-split lobby">
-      <div className="tv-col">
-        <h1>SUBJECTS ROUTED TO LOBBY</h1>
-        <div className="tv-grid">{s.players.map((p) => (
-          <div key={p} className="tv-player"><Face id={p} size={150} lit /><b>{nameOf(p)}</b>{p === s.host && <small>OPERATOR</small>}</div>
+    <div className="tv-lob">
+      <section className="tv-lb-left">
+        <div className="tv-kicker">PROTOCOL OPEN // SUBJECTS ROUTED TO LOBBY</div>
+        <div className="tv-slots">{slots.map((p, i) => p ? (
+          <div key={p} className="tv-slot"><Face id={p} size={176} lit /><b>{nameOf(p)}</b><small className={p === s.host ? 'acc' : ''}>{p === s.host ? 'OPERATOR' : `SUBJECT ${String(i + 1).padStart(2, '0')}`}</small></div>
+        ) : (
+          <div key={`e${i}`} className="tv-slot empty"><div className="tv-slot-box"><span>{String(i + 1).padStart(2, '0')}</span></div><b>AWAITING</b><small>&nbsp;</small></div>
         ))}</div>
-        <div className="tv-note big">{s.players.length}/10 SUBJECTS · MINIMUM 4 · THE OPERATOR STARTS THE ELECTION</div>
-      </div>
-      <div className="tv-join">
+        <div className="tv-count"><em>{n}<span>/10</span></em><p>{n >= 4 ? 'MINIMUM 4 REACHED' : `MINIMUM 4 · ${4 - n} MORE`}<br /><span>THE OPERATOR STARTS THE ELECTION</span></p></div>
+      </section>
+      <section className="tv-join">
         <div className="tv-kicker">SCAN TO JOIN</div>
-        <Qr text={url} size="22vw" />
-        <div className="tv-note big">{url.replace(/^https?:\/\//, '').replace(/\/$/, '')}</div>
-      </div>
+        <div className="tv-qr-box"><Qr text={url} size="min(20vw, 36vh)" /></div>
+        <div className="tv-url">{url.replace(/^https?:\/\//, '').replace(/\/$/, '')}</div>
+        <div className="tv-note">PICK YOUR FACE · LOCK IN</div>
+      </section>
     </div>
   );
 }
+// Election (08/12): big cards; while sealed only who has voted (faces light up); on the reveal each card fills with its share.
 function TvVote({ s, now }: { s: EventState; now: number }) {
   const v = s.vote; if (!v) return null;
-  const cast = s.players.filter((p) => v.cast[p]).length;
+  const N = s.players.length, cast = s.players.filter((p) => v.cast[p]).length;
   const names = (id: string) => (v.kind === 'cube' ? id : formatName(id));
+  const sub = (id: string) => (v.kind === 'cube' ? `CUBE · AT LEAST ${N * 45} CARDS FOR ${N}` : describeFormat(id as FormatId, N));
+  const shown = !!v.counts && v.phase !== 'open', total = shown ? Math.max(1, Object.values(v.counts!).reduce((a, b) => a + b, 0)) : 1;
+  const title = v.phase === 'done' ? `SELECTED: ${names(v.winner!)}` : v.phase === 'decide' ? 'THE CUBE WILL DECIDE.' : v.phase === 'reveal' ? 'DEADLOCK.' : v.kind === 'cube' ? 'CHOOSE YOUR CUBE.' : 'CHOOSE YOUR PROTOCOL.';
+  const status = v.phase === 'open' ? `${cast}/${N} BALLOTS SEALED · RESULTS HIDDEN UNTIL EVERYONE VOTES` : v.phase === 'done' ? (v.by === 'cube' ? 'THE CUBE HAS DECIDED' : v.by === 'only' ? 'ONLY ONE OPTION' : `${cast}/${N} BALLOTS · MAJORITY`) : v.phase === 'decide' ? 'A SECOND TIE. THE CUBE WILL CHOOSE.' : 'TIE · RUNOFF BETWEEN THE TIED OPTIONS';
   return (
-    <div className="tv-col">
-      <div className="tv-kicker">{v.kind === 'cube' ? 'CUBE ELECTION' : 'PROTOCOL ELECTION'}{v.round > 1 ? ' // RUNOFF' : ''}</div>
-      <h1>{v.phase === 'done' ? `SELECTED: ${names(v.winner!)}` : v.phase === 'decide' ? 'THE CUBE WILL DECIDE.' : v.phase === 'reveal' ? 'DEADLOCK.' : 'BALLOTS ARE SEALED.'}</h1>
-      <div className="tv-options">{v.options.map((o) => {
-        const n = v.counts?.[o];
-        return <div key={o} className={`tv-opt ${v.winner === o ? 'win' : ''} ${v.tied.includes(o) && v.phase !== 'done' ? 'tied' : ''}`}><b>{names(o)}</b>{n !== undefined && <span>{n}</span>}</div>;
+    <div className="tv-vot">
+      <div><div className="tv-kicker">ELECTION {v.kind === 'cube' ? '1/2 · CUBE' : `2/2 · FORMAT · CUBE LOCKED // ${s.cube ?? '—'}`}{v.round > 1 ? ' · RUNOFF' : ''}</div><h1>{title}</h1></div>
+      <div className={`tv-cards n${v.options.length}`}>{v.options.map((o) => {
+        const n = v.counts?.[o] ?? 0, win = v.winner === o;
+        return (
+          <div key={o} className={`tv-card ${win ? 'win' : ''} ${v.tied.includes(o) && v.phase !== 'done' ? 'tied' : ''}`}>
+            {shown && <i className="tv-card-fill" style={{ width: `${(n / total) * 100}%` }} />}
+            <div><b>{names(o)}</b><small>{sub(o)}</small></div>
+            {shown ? <em>{n}</em> : <span className="tv-sealed">■ SEALED</span>}
+          </div>
+        );
       })}</div>
-      <div className="tv-grid small">{s.players.map((p) => <div key={p} className="tv-player"><Face id={p} size={96} lit={!!v.cast[p]} dim={!v.cast[p]} /><b>{nameOf(p)}</b></div>)}</div>
-      <div className="tv-note big">{cast}/{s.players.length} BALLOTS SEALED{v.until > now ? ` · ${down(v.until - now)}` : ''}</div>
+      <div className="tv-voters">
+        <div className="tv-voters-row">{s.players.map((p) => (
+          <div key={p} className={`tv-voter ${v.cast[p] ? 'on' : ''}`}><Face id={p} size={104} lit={!!v.cast[p]} dim={!v.cast[p]} /><b>{nameOf(p)}</b><small>{v.cast[p] ? 'SEALED' : 'THINKING…'}</small></div>
+        ))}</div>
+        <div className="tv-vote-status">{status}{v.until > now && v.phase !== 'open' ? ` · ${down(v.until - now)}` : ''}</div>
+      </div>
     </div>
   );
 }
@@ -233,7 +252,7 @@ function TvDraft({ s, now }: { s: EventState; now: number }) {
   const who = pending.map(nameOf);
   const arrow = dirLabel(d.pos.pack).startsWith('◀') ? '◀' : '▶';
   return (
-    <div className={`tv-draft ${st}`}>
+    <div className={`tv-drs ${st}`}>
       {danger && <div className="tv-dr-veil" aria-hidden="true" />}
       <div className="tv-dr-mid">
         <div className="tv-kicker">PACK {d.pos.pack}/3 · PICK {d.pos.pick}/15 · PASS {dirLabel(d.pos.pack)}</div>
@@ -258,20 +277,23 @@ function TvDraft({ s, now }: { s: EventState; now: number }) {
     </div>
   );
 }
+// Deckbuilding (08/12): like the draft, the clock is the screen (counting up); who is still building stays lit.
 function TvDeck({ s, now }: { s: EventState; now: number }) {
   const dk = s.deck; if (!dk) return null;
-  const order = [...s.players].sort((a, b) => (dk.ready[a] ?? Infinity) - (dk.ready[b] ?? Infinity));
+  const order = s.seats.length ? s.seats : s.players, N = order.length;
+  const done = order.filter((p) => dk.ready[p] !== undefined).length;
   return (
-    <div className="tv-split">
-      <div className="tv-col">
+    <div className="tv-deck">
+      <div className="tv-dk-mid">
         <div className="tv-kicker">DECKBUILDING · NO TIME LIMIT</div>
-        <div className="tv-timer">{clock(now - dk.startedAt)}</div>
-        <div className="tv-note big">{s.players.filter((p) => dk.ready[p] !== undefined).length}/{s.players.length} READY · {s.format === 'single_elim' ? 'THE DRAW' : 'ROUND 1'} STARTS WHEN EVERYONE IS READY</div>
+        <div className="tv-dk-clock">{clock(now - dk.startedAt)}</div>
+        <div className="tv-dk-bar" style={{ gridTemplateColumns: `repeat(${N}, minmax(0, 1fr))` }}>{order.map((p, i) => <i key={p} className={i < done ? 'on' : ''} />)}</div>
+        <div className="tv-dr-status">{done}/{N} READY · {s.format === 'single_elim' ? 'THE DRAW' : 'ROUND 1'} STARTS WHEN EVERYONE IS READY</div>
       </div>
-      <div className="tv-grid">{order.map((p) => (
-        <div key={p} className="tv-player"><Face id={p} size={130} lit={dk.ready[p] !== undefined} dim={dk.ready[p] === undefined} /><b>{nameOf(p)}</b>
-          <small>{dk.ready[p] !== undefined ? `READY ${clock(dk.ready[p] - dk.startedAt)}` : 'BUILDING…'}</small></div>
-      ))}</div>
+      <div className="tv-dk-row">{order.map((p) => {
+        const r = dk.ready[p];
+        return <div key={p} className={`tv-dk-p ${r !== undefined ? 'ok' : 'wait'}`}><Face id={p} size={120} lit={r === undefined} /><b>{nameOf(p)}</b><small>{r !== undefined ? `✓ READY ${clock(r - dk.startedAt)}` : 'BUILDING…'}</small></div>;
+      })}</div>
     </div>
   );
 }
@@ -327,35 +349,111 @@ function TvFeed({ items }: { items: FeedItem[] }) {
     </div>
   );
 }
+/** How tense a table is right now: someone low on life (most), a running game, then nothing. */
+function tension(m: Match, live?: net.EventLives[string]) {
+  if (m.status !== 'in_progress') return -1;
+  const n = (m.games?.length ?? 0) + 1, l = live && live.game === n ? Math.min(live.life[0], live.life[1]) : 20;
+  return (l <= EDGE ? 100 : 0) + (20 - Math.max(0, Math.min(20, l))) + (n >= 2 ? 3 : 0);
+}
+const SPOT_MIN_MS = 20000;
+// Tournament (08/12, option B "spotlight"): a round bar on top; the tensest table large; the others in small cards;
+// standings and the live feed on the right. The spotlight moves to a tenser table after at least 20 s.
 function TvLeague({ s, now, lives }: { s: EventState; now: number; lives: net.EventLives }) {
   const L = s.league!, r = L.round + 1, f = s.format ?? 'champions', swiss = L.kind === 'swiss';
   const cur = L.matches.filter((m) => m.round === r);
   const bye = L.schedule[L.round]?.bye;
   const rows = rankRows(s), cut = Math.max(1, cutFor(f, s.players.length));
   const odds = swiss ? null : advanceOdds(s.players, L.schedule, L.matches, cut, lives);
-  const feed = useMemo(() => feedOf(cur.map((m): FeedMatch => ({ ...m, tag: `T${m.table}` })), lives, nameOf), [cur, lives]); // eslint-disable-line
+  const feed = useMemo(() => feedOf(cur.map((m): FeedMatch => ({ ...m, tag: `T${m.table}` })), lives, nameOf, 5), [cur, lives]); // eslint-disable-line
+  const spot = useRef<{ id: string; since: number } | null>(null);
+  const best = [...cur].sort((a, b) => tension(b, lives[b.id]) - tension(a, lives[a.id]) || a.table - b.table)[0];
+  const held = spot.current && cur.find((m) => m.id === spot.current!.id);
+  if (best && (!held || (held.id !== best.id && (tension(held, lives[held.id]) < 0 || (now - spot.current!.since >= SPOT_MIN_MS && tension(best, lives[best.id]) > tension(held, lives[held.id])))))) spot.current = { id: best.id, since: now };
+  const sp = cur.find((m) => m.id === spot.current?.id) ?? best;
+  const others = cur.filter((m) => m !== sp);
+  const edge = (m: Match) => { const l = lives[m.id], n = (m.games?.length ?? 0) + 1; return m.status === 'in_progress' && !!l && l.game === n && Math.min(l.life[0], l.life[1]) <= EDGE; };
+  const next = r < totalRounds(L) ? `NEXT: ROUND ${r + 1}` : cut > 1 ? `NEXT: TOP ${cut}` : 'LAST ROUND';
   return (
-    <div className="tv-split wide">
-      <div className="tv-col fill">
-        <div className="tv-kicker">{swiss ? 'SWISS ' : ''}ROUND {r}/{totalRounds(L)} · {cur.filter((m) => m.status === 'completed').length}/{cur.length} TABLES DONE{bye ? ` · BYE // ${nameOf(bye)} ${swiss ? '(2–0 WIN)' : '(NO POINTS)'}` : ''}</div>
-        <div className="tv-tables rows">{cur.map((m) => <TvTable key={m.id} label={`TABLE ${m.table}`} m={m} live={lives[m.id]} now={now} />)}</div>
-        <TvFeed items={feed} />
+    <div className="tv-tour">
+      <div className="tv-roundbar">
+        <b>{swiss ? 'SWISS ' : ''}ROUND {r}/{totalRounds(L)}</b>
+        <div className="tv-rb-segs" style={{ gridTemplateColumns: `repeat(${Math.max(1, cur.length)}, minmax(0, 1fr))` }}>{cur.map((m) => {
+          const st = m.status === 'completed' ? 'done' : edge(m) ? 'edge' : m.status === 'in_progress' ? 'live' : m.status === 'awaiting_confirmation' ? 'conf' : 'wait';
+          return <div key={m.id} className={`tv-rb ${st}`}><i /><span>T{m.table} · {({ done: 'DONE', edge: 'EDGE', live: 'LIVE', conf: 'CONFIRMING', wait: 'AWAITING' } as Record<string, string>)[st]}</span></div>;
+        })}</div>
+        <span>{bye ? `BYE // ${nameOf(bye)} · ` : ''}{next}</span>
       </div>
-      <div className="tv-std">
-        <div className="tv-std-row head"><span>#</span><span>SUBJECT</span><span>P</span><span>W-D-L</span><span>PTS</span><span>{swiss ? 'BH' : 'ADV'}</span></div>
-        {rows.map((x, i) => {
-          const o = odds?.by.get(x.id);
-          return (
-            <div key={x.id} className={`tv-std-row ${i < cut ? 'top' : ''} ${i === cut - 1 ? 'cut' : ''}`}>
-              <span>{x.rank}{x.shared ? '=' : ''}</span><span className="nm"><Face id={x.id} size={34} lit={i < cut} />{nameOf(x.id)}</span>
-              <span>{x.played}</span><span>{x.won}-{x.drawn}-{x.lost}</span><b>{x.points}</b>
-              <span>{swiss ? (x as SwissStanding).bh : oddsLabel(o)}</span>
-            </div>
-          );
-        })}
-        <div className="tv-note">TIEBREAK // {tiebreakShort(f)}</div>
-        {odds && <div className="tv-note">ADV // CHANCE TO MAKE TOP {cut} · LIVE FROM THE TABLES</div>}
+      <div className="tv-tour-body">
+        <section className="tv-tour-left">
+          {sp && <TvSpot m={sp} live={lives[sp.id]} now={now} />}
+          {others.length > 0 && <div className="tv-minis" style={{ gridTemplateColumns: `repeat(${Math.min(4, others.length)}, minmax(0, 1fr))` }}>{others.map((m) => <TvMini key={m.id} m={m} live={lives[m.id]} now={now} />)}</div>}
+        </section>
+        <section className="tv-tour-right">
+          <div className="tv-std">
+            <div className="tv-std-row head"><span>#</span><span>SUBJECT</span><span>W-D-L</span><span>PTS</span><span>{swiss ? 'BH' : 'ADV'}</span></div>
+            {rows.map((x, i) => {
+              const o = odds?.by.get(x.id);
+              return (
+                <div key={x.id} className={`tv-std-row ${i < cut ? 'top' : ''} ${i === cut - 1 ? 'cut' : ''}`}>
+                  <span>{x.rank}{x.shared ? '=' : ''}</span><span className="nm"><Face id={x.id} size={40} lit={i < cut} />{nameOf(x.id)}</span>
+                  <span>{x.won}-{x.drawn}-{x.lost}</span><b>{x.points}</b>
+                  <span>{swiss ? (x as SwissStanding).bh : oddsLabel(o)}</span>
+                </div>
+              );
+            })}
+            <div className="tv-note">{odds ? `ADV // CHANCE TO MAKE TOP ${cut} · LIVE · ` : ''}{tiebreakShort(f)}</div>
+          </div>
+          <TvFeed items={feed} />
+        </section>
       </div>
+    </div>
+  );
+}
+/** The spotlight table: faces and names on top, the games score in the middle, huge lives with their bars below. */
+function TvSpot({ m, live, now }: { m: Match; live?: net.EventLives[string]; now: number }) {
+  const g = m.games ?? [], wa = g.filter((x) => x.winner === m.a).length, wb = g.filter((x) => x.winner === m.b).length;
+  const n = g.length + 1, running = m.status === 'in_progress';
+  const life = running && live && live.game === n ? live.life : null;
+  const edge = !!life && Math.min(life[0], life[1]) <= EDGE;
+  const lvl = (x: number) => (x <= EDGE ? 'crit' : x <= 10 ? 'warn' : '');
+  const st = m.status === 'ready' ? 'AWAITING START' : running ? `GAME ${n}${m.gameStartedAt ? ` · ${clock(now - m.gameStartedAt)}` : ''}` : m.status === 'awaiting_confirmation' ? 'CONFIRMING' : 'FINAL';
+  const mid = m.score ? `${m.score.a}–${m.score.b}` : `${wa}–${wb}`;
+  return (
+    <div className={`tv-spot ${edge ? 'edge' : ''} ${running ? 'run' : ''}`}>
+      <div className="tv-spot-head"><span>SPOTLIGHT · TABLE {m.table}{edge ? ' · ON THE EDGE' : ''}</span><span>{running && <i className="tv-dot" />}{st}</span></div>
+      <div className="tv-spot-who">
+        <div className="tv-spot-p"><Face id={m.a} size={150} lit /><div><b>{nameOf(m.a)}</b><span className="tv-pips">{[0, 1].map((i) => <i key={i} className={i < wa ? 'on' : ''} />)}</span></div></div>
+        <div className="tv-mid"><b>{mid}</b><small>{m.score ? 'FINAL' : 'GAMES'}</small></div>
+        <div className="tv-spot-p r"><Face id={m.b} size={150} lit /><div><b>{nameOf(m.b)}</b><span className="tv-pips">{[0, 1].map((i) => <i key={i} className={i < wb ? 'on' : ''} />)}</span></div></div>
+      </div>
+      {life && (
+        <div className="tv-spot-life">
+          <em className={lvl(life[0])}>{life[0]}</em><div className="tv-sd r0"><LifeBar life={life[0]} /></div>
+          <span />
+          <div className="tv-sd r"><LifeBar life={life[1]} /></div><em className={`r ${lvl(life[1])}`}>{life[1]}</em>
+        </div>
+      )}
+    </div>
+  );
+}
+function TvMini({ m, live, now }: { m: Match; live?: net.EventLives[string]; now: number }) {
+  const g = m.games ?? [], wa = g.filter((x) => x.winner === m.a).length, wb = g.filter((x) => x.winner === m.b).length;
+  const n = g.length + 1, running = m.status === 'in_progress';
+  const life = running && live && live.game === n ? live.life : null;
+  const lvl = (x: number) => (x <= EDGE ? 'crit' : x <= 10 ? 'warn' : '');
+  const st = m.status === 'ready' ? 'AWAITING' : running ? `GAME ${n}${m.gameStartedAt ? ` · ${clock(now - m.gameStartedAt)}` : ''}` : m.status === 'awaiting_confirmation' ? 'CONFIRMING' : 'FINAL';
+  const done = m.status === 'completed' || m.status === 'awaiting_confirmation';
+  const wA = done && m.score ? m.score.a >= m.score.b : true, wB = done && m.score ? m.score.b >= m.score.a : true;
+  return (
+    <div className={`tv-mini ${running ? 'run' : ''} ${done ? 'done' : ''} ${life && Math.min(life[0], life[1]) <= EDGE ? 'edge' : ''}`}>
+      <div className="tv-mini-head"><span>TABLE {m.table}</span><span>{running && <i className="tv-dot" />}{st}</span></div>
+      <div className="tv-mini-row">
+        <Face id={m.a} size={64} lit={wA} dim={!wA} />
+        {life ? <><em className={lvl(life[0])}>{life[0]}</em><small>{wa}–{wb}</small><em className={lvl(life[1])}>{life[1]}</em></> : <b>{m.score ? `${m.score.a}–${m.score.b}` : 'VS'}</b>}
+        <Face id={m.b} size={64} lit={wB} dim={!wB} />
+      </div>
+      {life && <div className="tv-mini-bars"><div className="tv-sd"><LifeBar life={life[0]} /></div><div className="tv-sd r"><LifeBar life={life[1]} /></div></div>}
+      <div className="tv-mini-names"><span className={wA ? '' : 'lose'}>{nameOf(m.a)}</span><span className={wB ? '' : 'lose'}>{nameOf(m.b)}</span></div>
     </div>
   );
 }
