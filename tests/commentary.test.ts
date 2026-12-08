@@ -27,8 +27,7 @@ test('commentary: comeback, upset, clean sweep, sudden death, the edge, the fina
   assert.match(by('m:sf1')!.text, /^COMEBACK \/\/ ZECA DROPS GAME 1/);
   assert.match(by('m:sf2')!.text, /^CLEAN SWEEP \/\/ LOMBA 2–0 MIGUEL/);
   assert.match(by('m:final')!.text, /^ON THE EDGE \/\/ ZECA SURVIVES ON 2 LIFE/);
-  assert.ok(by('sd:final')?.voice, 'sudden death in the final is spoken');
-  assert.ok(by('final')?.voice && by('champ')?.voice);
+  assert.ok(by('sd:final') && by('final') && by('champ'));
   assert.equal(L[0].key, 'champ', 'newest first');
   const r = recap(s);
   assert.deepEqual(r.order.map((o) => o.id).slice(0, 2), ['zeca', 'lomba']);

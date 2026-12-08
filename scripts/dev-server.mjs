@@ -18,7 +18,7 @@ const env = {
   sha256: async (s) => createHash('sha256').update('cube3:' + s).digest('hex'),
   sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
 };
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.mp3': 'audio/mpeg' };
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS' };
 
 createServer(async (req, res) => {

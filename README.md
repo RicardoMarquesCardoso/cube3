@@ -35,6 +35,8 @@ phones ──intentions──▶ Edge Function cube3-act ──validates with sr
 | `server/edge.ts` | Supabase Edge Function entry (Deno) |
 | `src/client/net.ts` | Calls, Realtime/polling, clock offset, device token, session |
 | `src/ui/` | React screens (operator console in `Operator.tsx`) |
+| `src/shared/narrator.ts` | THE CUBE, the TV narrator: line bank, when each line is due, variants, queue |
+| `voice/LINES.csv` | Every narrator clip to generate (`npm run voice:lines`); clips go to `public/voice/<file>.mp3` |
 | `public/x3-*.js` | Extra portraits and player phrases (DOM overlays) |
 | `supabase/` | SQL migration and the generated function bundle |
 | `docs/` | Built site served by GitHub Pages |
