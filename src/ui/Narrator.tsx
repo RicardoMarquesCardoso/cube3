@@ -91,6 +91,8 @@ export function useNarrator(state: EventState | null, now: number, audible: bool
   useEffect(() => {
     if (!state) { prev.current = null; return; }
     if (prev.current && prev.current.id !== state.id) { prev.current = null; said.current.clear(); }
+    // the lobby screen has no narrator: nothing is said there, and nothing is saved for later
+    if (state.phase === 'lobby') { prev.current = state; queue.current = []; return; }
     const cs = cuesFor(prev.current, state, now);
     prev.current = state;
     let changed = false;

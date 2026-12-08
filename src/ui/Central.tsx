@@ -148,7 +148,7 @@ export function Central() {
         {s.phase === 'champion' && <TvEnd s={s} now={now} lines={lines} />}
         {s.phase === 'cancelled' && <div className="tv-center"><h1>PROTOCOL TERMINATED.</h1></div>}
       </main>
-      <NarratorStrip view={narr} />
+      {s.phase !== 'lobby' && <NarratorStrip view={narr} />}
       <footer className="tv-ticker" aria-live="polite">
         {(() => {
           const fresh = lines.filter((l) => now - l.at < 15 * 60000).slice(0, 3);
