@@ -413,8 +413,11 @@ function TvLeague({ s, now, lives }: { s: EventState; now: number; lives: net.Ev
 function TvSpot({ m, live, now }: { m: Match; live?: net.EventLives[string]; now: number }) {
   const g = m.games ?? [], wa = g.filter((x) => x.winner === m.a).length, wb = g.filter((x) => x.winner === m.b).length;
   const n = g.length + 1, running = m.status === 'in_progress';
-  const life = running && live && live.game === n ? live.life : null;
-  const edge = !!life && Math.min(life[0], life[1]) <= EDGE;
+  // life is always shown, so the card keeps its shape: 20–20 before the start, the live totals while playing,
+  // the totals the last game ended on once the match is over
+  const lastLife = g[g.length - 1]?.life;
+  const life: [number, number] = running ? (live && live.game === n ? live.life : [20, 20]) : m.status === 'ready' ? [20, 20] : lastLife ?? [20, 20];
+  const edge = running && Math.min(life[0], life[1]) <= EDGE;
   const lvl = (x: number) => (x <= EDGE ? 'crit' : x <= 10 ? 'warn' : '');
   const st = m.status === 'ready' ? 'AWAITING START' : running ? `GAME ${n}${m.gameStartedAt ? ` · ${clock(now - m.gameStartedAt)}` : ''}` : m.status === 'awaiting_confirmation' ? 'CONFIRMING' : 'FINAL';
   const mid = m.score ? `${m.score.a}–${m.score.b}` : `${wa}–${wb}`;
@@ -426,8 +429,8 @@ function TvSpot({ m, live, now }: { m: Match; live?: net.EventLives[string]; now
         <div className="tv-mid"><b>{mid}</b><small>{m.score ? 'FINAL' : 'GAMES'}</small></div>
         <div className="tv-spot-p r"><Face id={m.b} size={150} lit /><div><b>{nameOf(m.b)}</b><span className="tv-pips">{[0, 1].map((i) => <i key={i} className={i < wb ? 'on' : ''} />)}</span></div></div>
       </div>
-      {life && (
-        <div className="tv-spot-life">
+      {(
+        <div className={`tv-spot-life ${running ? '' : 'idle'}`}>
           <em className={lvl(life[0])}>{life[0]}</em><div className="tv-sd r0"><LifeBar life={life[0]} /></div>
           <span />
           <div className="tv-sd r"><LifeBar life={life[1]} /></div><em className={`r ${lvl(life[1])}`}>{life[1]}</em>
