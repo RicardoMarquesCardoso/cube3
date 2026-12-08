@@ -67,11 +67,22 @@ export function Central() {
   const [linked, setLinked] = useState<string | null>(null);
   const [link, setLink] = useState<net.LinkState>('polling');
   const [lives, setLives] = useState<net.EventLives>({});
-  const [sound, setSound] = useState(false);
+  // sound is on by default (VOICE ON); browsers only let audio start after a first click or key press,
+  // so the first interaction anywhere on the TV page unlocks it
+  const sound = true;
   const [, tick] = useState(0);
   const played = useRef(0), announced = useRef(0);
   const [banner, setBanner] = useState<{ text: string; until: number } | null>(null);
   const [voice, setVoice] = useState(true);
+  useEffect(() => {
+    const unlock = () => {
+      tone(440, 0.01, 'sine');
+      try { window.speechSynthesis?.getVoices(); } catch { /* ignore */ }
+      for (const e of ['pointerdown', 'keydown'] as const) window.removeEventListener(e, unlock);
+    };
+    for (const e of ['pointerdown', 'keydown'] as const) window.addEventListener(e, unlock);
+    return () => { for (const e of ['pointerdown', 'keydown'] as const) window.removeEventListener(e, unlock); };
+  }, []);
   const lines = useMemo<Line[]>(() => (snap ? commentary(snap.state) : []), [snap]);
 
   // clock: keep in step with the server
@@ -110,7 +121,7 @@ export function Central() {
       if (s.announce.until > net.now()) setBanner({ text: s.announce.text, until: Math.max(s.announce.until, net.now() + 3500) });
     }
   }, [snap, sound]);
-  // the narrator: THE CUBE says and writes its lines (voice only after the sound click, and while VOICE is ON)
+  // the narrator: THE CUBE says and writes its lines (voice while VOICE is ON)
   const narr = useNarrator(snap?.state ?? null, net.now(), sound && voice);
   // big moments when a match is decided: the player in large, with their own phrase
   const moment = useMoments(snap?.state ?? null, net.now());
@@ -144,8 +155,7 @@ export function Central() {
         <div className="tv-meta">{s.code} · {s.cube ?? '—'} · {s.format ? formatName(f) : 'FORMAT PENDING'} · {s.players.length} SUBJECTS</div>
         <div className={`tv-pill ${link}`}>{PHASE[s.phase] ?? s.phase}</div>
         <div className="tv-clock">{new Date(now).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</div>
-        {!sound && <button className="tv-sound mute" onClick={() => { setSound(true); tone(440, 0.2, 'sine'); try { window.speechSynthesis?.getVoices(); } catch { /* ignore */ } }} aria-label="Enable sound"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" /><path d="M17 9l4 6M21 9l-4 6" /></svg>SOUND</button>}
-        {sound && <button className="tv-sound off" onClick={() => setVoice((x) => !x)} aria-pressed={voice}>VOICE {voice ? 'ON' : 'OFF'}</button>}
+        <button className="tv-sound off" onClick={() => setVoice((x) => !x)} aria-pressed={voice}>VOICE {voice ? 'ON' : 'OFF'}</button>
       </header>
       <main className="tv-main">
         {s.phase === 'lobby' && <TvLobby s={s} url={appUrl()} />}
