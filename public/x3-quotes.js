@@ -135,6 +135,8 @@
       lose: ["O truque falhou."] // P
     }
   };
+  // shared with the TV (big moments when a match is decided)
+  window.X3_QUOTES = Q;
   const PICK_MS = 5000, HIT_HOLD_MS = 6000, TYPE_CPS = 40, BIG_HIT = 4;
   const COUNTER_KINDS = ["dmg", "low", "heal", "win", "lose"];
   const RM = matchMedia("(prefers-reduced-motion: reduce)");
