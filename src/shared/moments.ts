@@ -112,7 +112,7 @@ export function momentsFor(prev: EventState | null, next: EventState, now: numbe
 }
 
 /** How long each moment stays on screen. */
-export const MOMENT_MS: Record<Moment['kind'], number> = { game: 2000, match: 7000, sudden: 5000, out: 7000 };
+export const MOMENT_MS: Record<Moment['kind'], number> = { game: 4000, match: 7000, sudden: 5000, out: 7000 };
 /** A first game won is only worth showing right away: it is dropped after this long in the queue. */
 export const GAME_TTL_MS = 8000;
 /** A league result takes the screen at most once a minute; a moment waiting longer than this is dropped. */
