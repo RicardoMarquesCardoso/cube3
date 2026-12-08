@@ -16,6 +16,8 @@ import { qrMatrix, qrPath } from '../domain/qr';
 import { commentary, recap, Line, Recap } from '../shared/commentary';
 import { feedOf, FeedMatch, FeedItem, EDGE } from './feed';
 import { stadiumSeats } from './seats';
+import { woundState, woundLevel } from '../domain/life';
+import { WOUNDS } from './photos';
 import { useNarrator, NarratorStrip } from './Narrator';
 import { useMoments, TvMoment } from './Moments';
 
@@ -45,14 +47,19 @@ const clock = (ms: number) => { const t = Math.max(0, Math.floor(ms / 1000)), h 
 const down = (ms: number) => { const t = Math.max(0, Math.ceil(ms / 1000)); return `${N2(Math.floor(t / 60))}:${N2(t % 60)}`; };
 const PHASE: Record<string, string> = { lobby: 'LOBBY', vote: 'ELECTION', seating: 'SEATING', draft: 'DRAFT', deckbuilding: 'DECKBUILDING', league: 'LEAGUE', ko: 'ELIMINATION', champion: 'RESOLVED', cancelled: 'TERMINATED' };
 
-function Face({ id, size, lit, dim }: { id: string; size: number; lit?: boolean; dim?: boolean }) {
-  const src = photoOf(id);
+/** A player's face. With `life`, it shows the wounded portrait for that life (Normal 16+, Wounded 11–15,
+ *  Badly wounded ≤10, like the table console), crossfading between the three and framed by the wound level. */
+function Face({ id, size, lit, dim, life }: { id: string; size: number; lit?: boolean; dim?: boolean; life?: number }) {
+  const src = photoOf(id), set = life !== undefined ? WOUNDS[id] : undefined;
+  const w = life !== undefined ? woundState(life) : null;
   return (
-    <div className={`tv-face ${lit ? 'lit' : ''} ${dim ? 'dim' : ''}`} style={{ width: size, height: size }}>
-      {src ? <img src={src} alt="" /> : <span style={{ fontSize: `${Math.round(size * 0.26)}px` }}>{isBot(id) ? 'BOT' : nameOf(id).slice(0, 2)}</span>}
+    <div className={`tv-face ${lit ? 'lit' : ''} ${dim ? 'dim' : ''} ${w ? `wd w${woundLevel(w)}` : ''}`} style={{ width: size, height: size }}>
+      {set ? WOUND_STATES.map((k) => <img key={k} src={set[k] ?? set.normal ?? src} alt="" className={k === w ? 'on' : ''} />)
+        : src ? <img src={src} alt="" /> : <span style={{ fontSize: `${Math.round(size * 0.26)}px` }}>{isBot(id) ? 'BOT' : nameOf(id).slice(0, 2)}</span>}
     </div>
   );
 }
+const WOUND_STATES = ['normal', 'ferido', 'muito_ferido'] as const;
 
 export function Central() {
   const code = useMemo(myCode, []);
@@ -311,7 +318,7 @@ function TvSide({ id, life, wins, right, lose, lit, feature }: { id: string; lif
   return (
     <div className={`tv-sd ${right ? 'r' : ''} ${lose ? 'lose' : ''}`}>
       <div className="tv-sd-top">
-        <Face id={id} size={feature ? 140 : 76} lit={lit} />
+        <Face id={id} size={feature ? 140 : 76} lit={lit} life={life ?? undefined} />
         <div className="tv-sd-id"><b>{nameOf(id)}</b><span className="tv-pips" aria-label={`${wins} games won`}>{[0, 1].map((i) => <i key={i} className={i < wins ? 'on' : ''} />)}</span></div>
       </div>
       {life !== null && (
@@ -429,9 +436,9 @@ function TvSpot({ m, live, now }: { m: Match; live?: net.EventLives[string]; now
     <div className={`tv-spot ${edge ? 'edge' : ''} ${running ? 'run' : ''}`}>
       <div className="tv-spot-head"><span>SPOTLIGHT · TABLE {m.table}{edge ? ' · ON THE EDGE' : ''}</span><span>{running && <i className="tv-dot" />}{st}</span></div>
       <div className="tv-spot-who">
-        <div className="tv-spot-p"><Face id={m.a} size={150} lit /><div><b>{nameOf(m.a)}</b><span className="tv-pips">{[0, 1].map((i) => <i key={i} className={i < wa ? 'on' : ''} />)}</span></div></div>
+        <div className="tv-spot-p"><Face id={m.a} size={150} lit life={life[0]} /><div><b>{nameOf(m.a)}</b><span className="tv-pips">{[0, 1].map((i) => <i key={i} className={i < wa ? 'on' : ''} />)}</span></div></div>
         <div className="tv-mid"><b>{mid}</b><small>{m.score ? 'FINAL' : 'GAMES'}</small></div>
-        <div className="tv-spot-p r"><Face id={m.b} size={150} lit /><div><b>{nameOf(m.b)}</b><span className="tv-pips">{[0, 1].map((i) => <i key={i} className={i < wb ? 'on' : ''} />)}</span></div></div>
+        <div className="tv-spot-p r"><Face id={m.b} size={150} lit life={life[1]} /><div><b>{nameOf(m.b)}</b><span className="tv-pips">{[0, 1].map((i) => <i key={i} className={i < wb ? 'on' : ''} />)}</span></div></div>
       </div>
       {(
         <div className={`tv-spot-life ${running ? '' : 'idle'}`}>
@@ -455,9 +462,9 @@ function TvMini({ m, live, now }: { m: Match; live?: net.EventLives[string]; now
     <div className={`tv-mini ${running ? 'run' : ''} ${done ? 'done' : ''} ${life && Math.min(life[0], life[1]) <= EDGE ? 'edge' : ''}`}>
       <div className="tv-mini-head"><span>TABLE {m.table}</span><span>{running && <i className="tv-dot" />}{st}</span></div>
       <div className="tv-mini-row">
-        <Face id={m.a} size={64} lit={wA} dim={!wA} />
+        <Face id={m.a} size={64} lit={wA} dim={!wA} life={life ? life[0] : undefined} />
         {life ? <><em className={lvl(life[0])}>{life[0]}</em><small>{wa}–{wb}</small><em className={lvl(life[1])}>{life[1]}</em></> : <b>{m.score ? `${m.score.a}–${m.score.b}` : 'VS'}</b>}
-        <Face id={m.b} size={64} lit={wB} dim={!wB} />
+        <Face id={m.b} size={64} lit={wB} dim={!wB} life={life ? life[1] : undefined} />
       </div>
       {life && <div className="tv-mini-bars"><div className="tv-sd"><LifeBar life={life[0]} /></div><div className="tv-sd r"><LifeBar life={life[1]} /></div></div>}
       <div className="tv-mini-names"><span className={wA ? '' : 'lose'}>{nameOf(m.a)}</span><span className={wB ? '' : 'lose'}>{nameOf(m.b)}</span></div>

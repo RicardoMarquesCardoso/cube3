@@ -465,6 +465,13 @@ header.bar .pill{height:30px;display:inline-flex;align-items:center;line-height:
 .tv-narr{position:absolute;left:50%;bottom:5.2vw;z-index:6;width:max-content;max-width:72vw;height:auto;padding:1vw 1.6vw;gap:1.2vw;border:2px solid #ff2d2d99;border-radius:1vw;background:#0d0508b8;backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);box-shadow:0 0 2vw #ff2d2d40,0 1vw 3vw #000a;opacity:0;transform:translate(-50%,3vw);pointer-events:none;transition:opacity .35s ease,transform .45s cubic-bezier(.2,.9,.3,1.2)}
 .tv-narr.on{opacity:1;transform:translate(-50%,0)}
 .tv-narr:after{content:"";position:absolute;left:50%;bottom:-.95vw;width:1.6vw;height:1.6vw;margin-left:-.8vw;background:#0d0508;border-right:2px solid #ff2d2d99;border-bottom:2px solid #ff2d2d99;transform:rotate(45deg)}
+/* TV faces with wounds (08/12): the three portraits stacked, the current one shown; frame by wound level */
+.tv-face.wd img{position:absolute;inset:0;opacity:0;transition:opacity .35s}
+.tv-face.wd img.on{opacity:1}
+.tv-face.wd.w1{border-color:#ff8a5c!important;box-shadow:0 0 1.2vw #ff5a3c66}
+.tv-face.wd.w2{border-color:#ff3b4d!important;box-shadow:0 0 1.6vw #ff3b4d99;animation:tvwound 1.6s ease-in-out infinite}
+@keyframes tvwound{50%{box-shadow:0 0 .6vw #ff3b4d55}}
+@media (prefers-reduced-motion:reduce){.tv-face.wd.w2{animation:none}}
 </style>
 </head>
 <body>
@@ -472,7 +479,7 @@ header.bar .pill{height:30px;display:inline-flex;align-items:center;line-height:
 <script src="x3-lagrifa.js"></script>
 <script src="x3-marcelo.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js" crossorigin="anonymous"></script>
-<script src="app.js?v=2388e40b68"></script>
+<script src="app.js?v=3401689be1"></script>
 <script src="x3-avatars.js"></script>
 <script src="x3-quotes.js"></script>
 </body>
