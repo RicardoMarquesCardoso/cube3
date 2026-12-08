@@ -15,6 +15,7 @@ import { photoOf, tone, Background } from './Fx';
 import { qrMatrix, qrPath } from '../domain/qr';
 import { commentary, recap, Line } from '../shared/commentary';
 import { feedOf, FeedMatch, FeedItem, EDGE } from './feed';
+import { stadiumSeats } from './seats';
 
 /** The app's own address (no #central), so phones scanning the TV land on the app. */
 const appUrl = () => { try { return `${location.origin}${location.pathname}${location.search}`; } catch { return 'https://ricardomarquescardoso.github.io/cube3/'; } };
@@ -63,7 +64,7 @@ function Face({ id, size, lit, dim }: { id: string; size: number; lit?: boolean;
   const src = photoOf(id);
   return (
     <div className={`tv-face ${lit ? 'lit' : ''} ${dim ? 'dim' : ''}`} style={{ width: size, height: size }}>
-      {src ? <img src={src} alt="" /> : <span>{isBot(id) ? 'BOT' : nameOf(id).slice(0, 2)}</span>}
+      {src ? <img src={src} alt="" /> : <span style={{ fontSize: `${Math.round(size * 0.26)}px` }}>{isBot(id) ? 'BOT' : nameOf(id).slice(0, 2)}</span>}
     </div>
   );
 }
@@ -230,12 +231,12 @@ function TvSeats({ s }: { s: EventState }) {
   return (
     <div className="tv-col">
       <h1>SEATING IS FINAL.</h1>
-      <div className="tv-ring" style={{ ['--n' as string]: n }}>
-        {s.seats.map((p, i) => {
-          const a = (i / n) * Math.PI * 2 - Math.PI / 2;
-          return <div key={p} className="tv-seat" style={{ left: `${50 + Math.cos(a) * 40}%`, top: `${50 + Math.sin(a) * 40}%` }}><Face id={p} size={110} lit /><b>{i + 1}. {nameOf(p)}</b></div>;
+      <div className="tv-oval" style={{ ['--n' as string]: n }}>
+        <div className="tv-felt"><span>THE TABLE</span><b>PACK 1 PASSES {dirLabel(1)}</b><small>PACK 2 {dirLabel(2)} · PACK 3 {dirLabel(3)}</small></div>
+        {stadiumSeats(n, { w: 220, h: 100 }, { w: 196, h: 76 }).map((pos, i) => {
+          const p = s.seats[i];
+          return <div key={p} className="tv-seat" style={{ left: `${pos.left}%`, top: `${pos.top}%` }}><Face id={p} size={120} lit /><b><span>{i + 1}</span> {nameOf(p)}</b></div>;
         })}
-        <div className="tv-ring-mid">PACK 1 PASSES {dirLabel(1)}</div>
       </div>
     </div>
   );

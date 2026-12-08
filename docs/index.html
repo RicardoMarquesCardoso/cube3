@@ -190,6 +190,19 @@ body:has(.lc-over) .x3q,body:has(.lc-over) .x3r,body:has(.lc-over) .x3t,body:has
 .rows .tv-sd-top{flex:none;width:12vw}.rows .tv-sd-id b{font-size:1.25vw}
 .rows .tv-sd-life{flex:1;min-width:0}
 .rows .tv-mid{min-width:6vw}
+/* OPS and other dialogs sit above the screen effects (like the life counter): nothing flickers over their buttons.
+   The difference-blend glitch blocks stay behind the content, so they never flip a button's colours. */
+.overlay[role=dialog]{z-index:50}
+.blk{z-index:0}
+/* seating as a poker table (08/12): seats along a stadium-shaped table, phone portrait, TV landscape */
+.table.oval{aspect-ratio:3/4;width:min(300px,100%)}
+.table .felt{position:absolute;left:24%;right:24%;top:19%;bottom:19%;border-radius:999px;border:1px solid color-mix(in srgb,var(--a) 45%,transparent);background:radial-gradient(ellipse at 50% 40%,color-mix(in srgb,var(--a) 10%,transparent),transparent 70%),#070a0f;box-shadow:inset 0 0 0 6px #05070a,inset 0 0 0 7px var(--line2),0 0 24px color-mix(in srgb,var(--a) 18%,transparent);display:grid;place-content:center;gap:4px;text-align:center}
+.table.oval .node.ph{width:19%}
+.tv-oval{position:relative;width:min(86vw,150vh);aspect-ratio:2.2/1;margin:1vw auto 0}
+.tv-felt{position:absolute;left:15%;right:15%;top:22%;bottom:22%;border-radius:999px;border:2px solid color-mix(in srgb,var(--a) 50%,transparent);background:radial-gradient(ellipse at 50% 40%,color-mix(in srgb,var(--a) 12%,transparent),transparent 70%),#060910;box-shadow:inset 0 0 0 .7vw #05070a,inset 0 0 0 calc(.7vw + 2px) #1C2633,0 0 3vw color-mix(in srgb,var(--a) 22%,transparent);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.6vw;text-align:center;font-family:ui-monospace,Menlo,monospace}
+.tv-felt span{font-size:.9vw;letter-spacing:.4em;color:#5E6B7A}.tv-felt b{font-size:2.2vw;letter-spacing:.18em;color:var(--a)}.tv-felt small{font-size:.9vw;letter-spacing:.2em;color:#7D8A99}
+.tv-oval .tv-seat{font-size:1.15vw;gap:.4vw}.tv-oval .tv-seat .tv-face{width:6.2vw!important;height:6.2vw!important}
+.tv-oval .tv-seat b span{color:var(--a);font-family:ui-monospace,Menlo,monospace;margin-right:.3vw}
 </style>
 </head>
 <body>
@@ -197,7 +210,7 @@ body:has(.lc-over) .x3q,body:has(.lc-over) .x3r,body:has(.lc-over) .x3t,body:has
 <script src="x3-lagrifa.js"></script>
 <script src="x3-marcelo.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js" crossorigin="anonymous"></script>
-<script src="app.js?v=cbafc83d47"></script>
+<script src="app.js?v=a17228eaf0"></script>
 <script src="x3-avatars.js"></script>
 <script src="x3-quotes.js"></script>
 </body>

@@ -103,7 +103,8 @@ with sync_playwright() as pw:
                 if k < len(steps) - 1: time.sleep(3.2)
             if L['round'] == 0:
                 time.sleep(4.5)
-                assert tv.locator('svg.tv-curve').count() >= 1, 'life curve on the running table'
+                assert tv.locator('.tv-lb').count() >= 2, 'life bars on the running table'
+                assert tv.locator('.tv-feed .tv-fd').count() >= 1, 'live feed'
                 tv.screenshot(path=f'{SHOTS}/tv-07-league-live.png')
             act(phone, {'type': 'gameEnd', 'id': m['id'], 'loser': m['b'] if side == 0 else m['a']})
             act(phone, {'type': 'gameEnd', 'id': m['id'], 'loser': m['b'] if side == 0 else m['a']})

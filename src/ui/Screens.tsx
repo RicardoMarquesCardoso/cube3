@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { stadiumSeats } from './seats';
 import type { Action, EventState } from '../shared/engine';
 import { ROSTER, nameOf } from '../domain/profiles';
 import { DEFAULT_DRAFT as D, cardsLeft, pickIndex, totalPicks, dirLabel } from '../domain/draft';
@@ -232,15 +233,15 @@ export function Seating({ s, me, act, busy }: Ctx) {
     <div className="col">
       <div className="mono kicker">// NODE ASSIGNMENT</div>
       <h1>SEATING IS FINAL.</h1>
-      <div className="table">
-        <div className="ring">
+      <div className="table oval">
+        <div className="felt">
           <span className="mono" style={{ fontSize: 10, color: 'var(--dim)', letterSpacing: '.2em' }}>TABLE</span>
           <span className="mono acc" style={{ fontSize: 11 }}>PACK 1 {dirLabel(1)}</span>
         </div>
-        {s.seats.map((p, n) => {
-          const a = ((-90 + (n * 360) / k) * Math.PI) / 180;
+        {stadiumSeats(k, { w: 300, h: 400 }, { w: 228, h: 336 }).map((pos, n) => {
+          const p = s.seats[n];
           return (
-            <div key={p} className={`node ph ${p === me ? 'me' : ''}`} style={{ left: `${50 + 39 * Math.cos(a)}%`, top: `${50 + 39 * Math.sin(a)}%` }}
+            <div key={p} className={`node ph ${p === me ? 'me' : ''}`} style={{ left: `${pos.left}%`, top: `${pos.top}%` }}
               role="img" aria-label={`${nameOf(p)}${p === me ? ' (YOU)' : ''}`} title={nameOf(p)}>
               <Avatar id={p} on={p === me} />
               {!photoOf(p) && <span className="nm mono">{nameOf(p)}</span>}
