@@ -1,4 +1,6 @@
 // Big moments on the TV when a match is decided (decided 08/12, mockups "TV — quando alguém ganha"):
+//  game   — the first game of a match is won (1–0): 2 s, the winner over a wall of monitors that all show
+//           them, with their phrase (mockup "Jogo ganho · C2", chosen 08/12);
 //  match  — a league/Swiss match is confirmed with a winner: the winner takes the screen with their phrase;
 //  sudden — a knockout match reaches 1–1: face-off before game 3;
 //  out    — a knockout or tiebreak match is confirmed: the loser is removed from the protocol (the final goes
@@ -17,6 +19,7 @@ export const woundOf = (life: number | null | undefined): Wound => (life == null
 
 export interface Delta { before: string; after: string; up?: boolean }
 export type Moment =
+  | { kind: 'game'; key: string; at: number; winner: string; loser: string; table?: number; label: string; wLife: number | null }
   | { kind: 'match'; key: string; at: number; winner: string; loser: string; score: string; sweep: boolean; table?: number; round: number;
       wLife: number | null; lLife: number | null; points: Delta; rank: Delta; adv?: Delta; cut: number }
   | { kind: 'sudden'; key: string; at: number; a: string; b: string; aLife: number | null; bLife: number | null; label: string }
@@ -74,10 +77,20 @@ export function momentsFor(prev: EventState | null, next: EventState, now: numbe
     }
   }
 
+  // a first game won (the match goes on): league/Swiss and knockout. Later games end in another moment
+  // (1–1 face-off, match won, eliminated) or in a league draw.
+  const game = (id: string, a: string, b: string, games: GameRec[] | undefined, pgames: GameRec[] | undefined, table: number | undefined, label: string) => {
+    if ((games?.length ?? 0) !== 1 || (pgames?.length ?? 0) !== 0) return;
+    const w = games![0].winner; if (!w) return;
+    out.push({ kind: 'game', key: `g:${id}`, at: now, winner: w, loser: w === a ? b : a, table, label, wLife: lastLife(games, a, w) });
+  };
+  for (const m of next.league?.matches ?? []) game(m.id, m.a, m.b, m.games, pl.get(m.id)?.games, m.table, `ROUND ${m.round}`);
+
   // knockout and tiebreak
   const pk = new Map(koAll(prev.ko).map((m) => [m.key, m]));
   for (const m of koAll(next.ko)) {
     const p = pk.get(m.key);
+    if (p) game(m.key, m.a, m.b, m.games, p.games, undefined, m.key);
     const g = m.games?.length ?? 0, pg = p?.games?.length ?? 0;
     const wa = (m.games ?? []).filter((x) => x.winner === m.a).length;
     if (g === 2 && pg < 2 && wa === 1 && m.status !== 'completed') {
@@ -99,15 +112,18 @@ export function momentsFor(prev: EventState | null, next: EventState, now: numbe
 }
 
 /** How long each moment stays on screen. */
-export const MOMENT_MS: Record<Moment['kind'], number> = { match: 7000, sudden: 5000, out: 7000 };
+export const MOMENT_MS: Record<Moment['kind'], number> = { game: 2000, match: 7000, sudden: 5000, out: 7000 };
+/** A first game won is only worth showing right away: it is dropped after this long in the queue. */
+export const GAME_TTL_MS = 8000;
 /** A league result takes the screen at most once a minute; a moment waiting longer than this is dropped. */
 export const MATCH_GAP_MS = 60000, MOMENT_TTL_MS = 90000;
 
-/** Next moment to show: knockout moments first, then the oldest. A league result that cannot take the screen
+/** Next moment to show: knockout moments first, then match won, then game won; the oldest first. A league result that cannot take the screen
  * now (one already did less than a minute ago) is dropped: the narrator and the live feed still report it. */
 export function nextMoment(queue: Moment[], now: number, lastMatchAt: number): { m: Moment | null; rest: Moment[] } {
-  const live = queue.filter((x) => now - x.at <= MOMENT_TTL_MS && (x.kind !== 'match' || now - lastMatchAt >= MATCH_GAP_MS));
-  const ok = [...live].sort((a, b) => (a.kind === 'match' ? 1 : 0) - (b.kind === 'match' ? 1 : 0) || a.at - b.at);
+  const live = queue.filter((x) => now - x.at <= (x.kind === 'game' ? GAME_TTL_MS : MOMENT_TTL_MS) && (x.kind !== 'match' || now - lastMatchAt >= MATCH_GAP_MS));
+  const rank = (k: Moment['kind']) => (k === 'game' ? 2 : k === 'match' ? 1 : 0);
+  const ok = [...live].sort((a, b) => rank(a.kind) - rank(b.kind) || a.at - b.at);
   if (!ok.length) return { m: null, rest: [] };
   return { m: ok[0], rest: live.filter((x) => x !== ok[0]) };
 }

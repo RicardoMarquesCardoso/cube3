@@ -29,6 +29,10 @@ test('moments: a whole 8-player event — every decided league match, the 1–1 
     assert.ok(Number(m.points.after) >= Number(m.points.before) + 3, 'a win is worth 3 points');
     assert.ok(m.adv, 'Champions League: ADV before → after');
   }
+  const games = ms.filter((m) => m.kind === 'game');
+  const koMatches = 1 + 2; // two semifinals and the final
+  assert.ok(games.length >= koMatches, 'a first game won in every knockout match (league results here are reported without games)');
+  for (const g of games) if (g.kind === 'game') assert.notEqual(g.winner, g.loser);
   const sudden = ms.filter((m) => m.kind === 'sudden');
   assert.equal(sudden.length, 1, 'sf1 goes to game 3 in the simulation');
   const out = ms.filter((m) => m.kind === 'out');
@@ -62,6 +66,8 @@ test('moments: queue — knockout first, one league result a minute, stale dropp
   assert.equal(blocked.m, null); assert.deepEqual(blocked.rest, [], 'a result that cannot take the screen now is dropped');
   assert.equal(nextMoment([mk('a', 'match', 0)], MATCH_GAP_MS + 60, 50).m?.key, 'a');
   assert.equal(nextMoment([mk('c', 'out', 0)], MOMENT_TTL_MS + 1, 0).m, null, 'stale');
+  assert.equal(nextMoment([mk('g', 'game', 0), mk('a', 'match', 5)], 100, -1e12).m?.key, 'a', 'a game won waits behind a match won');
+  assert.equal(nextMoment([mk('g', 'game', 0)], 9000, -1e12).m, null, 'a game won is only worth showing right away');
 });
 
 test('moments: wound state follows the life counter', () => {

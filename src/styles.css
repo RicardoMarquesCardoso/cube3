@@ -368,3 +368,18 @@ body:has(.lc-over) .x3q,body:has(.lc-over) .x3r,body:has(.lc-over) .x3t,body:has
 @keyframes tvmo-band{from{transform:rotate(-6deg) scaleX(0)}to{transform:rotate(-6deg) scaleX(1)}}
 .tv-mo-facts{display:flex;gap:2vw;font-family:ui-monospace,Menlo,monospace;font-size:1.15vw;letter-spacing:.16em;color:#7D8A99}.tv-mo-facts b{color:#C9D2DC}
 @media (prefers-reduced-motion:reduce){.tv-mo,.tv-mo.out,.tv-mo-pic.big.lit,.tv-mo-band,.tv-mo-vs b{animation:none}}
+/* game won (C2): a wall of monitors showing the winner behind A's layout; 2 s */
+.tv-mo-game{background:#04060A}
+.tv-mo-wall{position:absolute;inset:0;display:grid;grid-template-columns:repeat(10,1fr);grid-template-rows:repeat(4,1fr);gap:.5vw;padding:.5vw;opacity:.9}
+.tv-mo-wall i{position:relative;overflow:hidden;border:2px solid #1E5A66;background:#071015}
+.tv-mo-wall i:nth-child(3n+1){border-color:#2A3442}
+.tv-mo-wall img{width:100%;height:100%;object-fit:cover;display:block;filter:grayscale(1) sepia(1) hue-rotate(150deg) saturate(2.2) brightness(calc(.42 + var(--k) * .08)) contrast(1.2)}
+.tv-mo-wall i::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(0deg,#00000059 0 2px,transparent 2px 5px)}
+.tv-mo-game::before{content:"";position:absolute;inset:0;z-index:1;background:radial-gradient(42% 70% at 25% 52%,#04060A0d,#04060A8c 70%),linear-gradient(90deg,#04060A40,#04060Ac7 62%)}
+.tv-mo-game .tv-mo-main{position:relative;z-index:2}
+.tv-mo-stamp{position:absolute;left:-1vw;top:2vw;background:var(--a);color:#04060A;font-family:ui-monospace,Menlo,monospace;font-weight:800;font-size:1.55vw;letter-spacing:.2em;padding:.6vw 1.15vw;transform:rotate(-4deg);box-shadow:0 0 2vw #36E3FFb3;animation:tvmo-stamp .35s .15s cubic-bezier(.2,.9,.3,1.4) both}
+@keyframes tvmo-stamp{from{transform:rotate(-4deg) scale(1.6);opacity:0}to{transform:rotate(-4deg);opacity:1}}
+.tv-tx.xxl p{font-size:4.8vw}.tv-tx.xxl>div{padding:1.8vw 2.4vw}.tv-tx.xxl small{font-size:1.15vw}
+.tv-mo-score{display:flex;align-items:baseline;gap:1.45vw;font-family:ui-monospace,Menlo,monospace}
+.tv-mo-score b{font-size:4.6vw;color:var(--a);text-shadow:0 0 2vw #36E3FF80}.tv-mo-score span{font-size:1.15vw;letter-spacing:.22em;color:#9AA7B6}
+@media (prefers-reduced-motion:reduce){.tv-mo-stamp{animation:none}}

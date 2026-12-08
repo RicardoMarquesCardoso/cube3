@@ -82,12 +82,12 @@ with sync_playwright() as pw:
     narr('link')
 
     shot_mo = set()
-    def moment(kind, timeout=9):   # the TV's big moment for a decided match (src/ui/Moments.tsx)
+    def moment(kind, timeout=9, settle=2.6):   # the TV's big moment for a decided match (src/ui/Moments.tsx)
         if kind in shot_mo: return True
         end = time.time() + timeout
         while time.time() < end:
             if tv.locator(f'.tv-mo-{kind}').count():
-                time.sleep(2.6); tv.screenshot(path=f'{SHOTS}/tv-mo-{kind}.png'); shot_mo.add(kind); return True
+                time.sleep(settle); tv.screenshot(path=f'{SHOTS}/tv-mo-{kind}.png'); shot_mo.add(kind); return True
             time.sleep(0.25)
         return False
     def vote(choice):   # bots vote at random: wait out runoffs and 'the cube decides'
@@ -153,6 +153,7 @@ with sync_playwright() as pw:
         m = ms[0]
         if m['status'] == 'ready': act(phone, {'type': 'matchStart', 'id': m['key']})
         act(phone, {'type': 'gameEnd', 'id': m['key'], 'loser': m['b']})
+        moment('game', 5, 0.7)
         act(phone, {'type': 'gameEnd', 'id': m['key'], 'loser': m['a']})
         if m['key'] != 'final': moment('sudden')
         if m['key'] == 'final':

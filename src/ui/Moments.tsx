@@ -53,7 +53,8 @@ export function useMoments(state: EventState | null, now: number): { cur: Shown 
     queue.current = rest;
     if (!m) return;
     if (m.kind === 'match') lastMatch.current = t;
-    const quotes: Shown['quotes'] = m.kind === 'match' ? { w: phrase(m.winner, 'win'), l: phrase(m.loser, 'lose') }
+    const quotes: Shown['quotes'] = m.kind === 'game' ? { w: phrase(m.winner, 'win') }
+      : m.kind === 'match' ? { w: phrase(m.winner, 'win'), l: phrase(m.loser, 'lose') }
       : m.kind === 'sudden' ? { a: phrase(m.a, 'low'), b: phrase(m.b, 'low') }
       : { l: phrase(m.loser, 'lose'), w: phrase(m.winner, 'win') };
     setCur({ m, started: t, quotes });
@@ -62,7 +63,7 @@ export function useMoments(state: EventState | null, now: number): { cur: Shown 
 }
 
 const TYPE_CPS = 30, TYPE_DELAY = 500;
-function Tx({ name, text, t, size, dim, typing = true }: { name: string; text: string; t: number; size: 'xl' | 'm' | 's'; dim?: boolean; typing?: boolean }) {
+function Tx({ name, text, t, size, dim, typing = true }: { name: string; text: string; t: number; size: 'xxl' | 'xl' | 'm' | 's'; dim?: boolean; typing?: boolean }) {
   const n = typing ? Math.max(0, Math.min(text.length, Math.floor(((t - TYPE_DELAY) / 1000) * TYPE_CPS))) : text.length;
   return (
     <div className={`tv-tx ${size} ${dim ? 'dim' : ''}`}>
@@ -102,6 +103,25 @@ export function TvMoment({ shown, t, s, lives }: { shown: Shown; t: number; s: E
   const { m, quotes } = shown;
   const leaving = t > MOMENT_MS[m.kind] - 450;
   const cls = `tv-mo tv-mo-${m.kind} ${leaving ? 'out' : ''}`;
+  if (m.kind === 'game') {
+    // C2 (chosen 08/12): every monitor of the Cube shows the winner; A's layout; the phrase is the headline
+    const w = woundOf(m.wLife), tiles = [portrait(m.winner, 0), portrait(m.winner, w || 1)];
+    return (
+      <div className={cls} role="status" aria-label={`${nameOf(m.winner)} wins the game`}>
+        <div className="tv-mo-wall" aria-hidden="true">
+          {Array.from({ length: 40 }, (_, k) => <i key={k} style={{ ['--k' as string]: k % 4 }}>{tiles[k % 2] && <img src={tiles[k % 2]!} alt="" style={{ objectPosition: `${30 + ((k * 17) % 50)}% ${20 + ((k * 11) % 50)}%`, transform: `scale(${1 + (k % 3) * 0.18})` }} />}</i>)}
+        </div>
+        <div className="tv-mo-main">
+          <div className="tv-mo-pic-wrap"><Pic id={m.winner} w={w} cls="lit big" /><span className="tv-mo-stamp">GAME 1 ▸ {nameOf(m.winner)}</span></div>
+          <div className="tv-mo-info">
+            <span className="tv-mo-kick">ALL MONITORS{m.table ? ` · TABLE ${m.table}` : ''} · {m.label.startsWith('ROUND') ? m.label : koLabel(s, m.label)} · GAME WON</span>
+            {quotes.w ? <Tx name={nameOf(m.winner)} text={quotes.w} t={t} size="xxl" typing={false} /> : <div className="tv-mo-name"><b>{nameOf(m.winner)}</b></div>}
+            <div className="tv-mo-score"><b>1–0</b><span>vs {nameOf(m.loser)} · GAME 2 STARTS</span></div>
+          </div>
+        </div>
+      </div>
+    );
+  }
   if (m.kind === 'match') {
     const w = woundOf(m.wLife);
     return (
