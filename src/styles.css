@@ -372,3 +372,7 @@ body:has(.lc-over) .x3q,body:has(.lc-over) .x3r,body:has(.lc-over) .x3t,body:has
 
 /* header pills (OPS button + name) share one height */
 header.bar .pill{height:30px;display:inline-flex;align-items:center;line-height:1;margin:0}
+/* narrator: overlays the bottom of the main area only while THE CUBE speaks, see-through, then hides */
+.tv{grid-template-rows:auto 1fr auto}.tv-head{grid-row:1}.tv-main{grid-row:2}.tv-ticker{grid-row:3}
+.tv-narr{grid-row:2;align-self:end;position:relative;z-index:5;border-top:0;background:linear-gradient(90deg,#1a07098c,#05070a59 55%,transparent);backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px);opacity:0;transform:translateY(100%);pointer-events:none;transition:opacity .35s ease,transform .35s ease}
+.tv-narr.on{opacity:1;transform:none}

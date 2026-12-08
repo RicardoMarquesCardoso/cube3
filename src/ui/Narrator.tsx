@@ -6,7 +6,7 @@ import { cuesFor, render, nextFrom, History, Spoken, Segment } from '../shared/n
 
 const HISTORY_KEY = 'cube3.narrator.history';
 const TYPE_CPS = 32; // letters per second on screen
-const HOLD_MS = 6000; // the line stays after it was said
+const HOLD_MS = 1500; // the line stays briefly after it was said, then the strip hides
 
 function loadHistory(): History {
   try { const h = JSON.parse(localStorage.getItem(HISTORY_KEY) ?? '{}'); return h && typeof h === 'object' ? h : {}; } catch { return {}; }
@@ -137,14 +137,18 @@ export function useNarrator(state: EventState | null, now: number, audible: bool
   return { text: cur.text, shown: Math.min(cur.text.length, Math.floor(((t - cur.started) / 1000) * TYPE_CPS)), speaking: !cur.ended };
 }
 
-/** The narrator strip: the eye, OBSERVING when silent, the line being said written in light red. */
+/** The narrator strip: slides in over the bottom of the screen while THE CUBE speaks, hides right after. */
 export function NarratorStrip({ view }: { view: NarratorView | null }) {
+  // keep the last line on screen while the strip fades out
+  const last = useRef<NarratorView | null>(null);
+  if (view) last.current = view;
+  const v = view ?? last.current;
   return (
-    <div className={`tv-narr ${view ? 'on' : ''}`} aria-live="polite">
+    <div className={`tv-narr ${view ? 'on' : ''}`} aria-live="polite" aria-hidden={!view}>
       <div className="tv-eye" aria-hidden="true"><svg viewBox="0 0 26 12"><path d="M1 6 Q13 -2 25 6 Q13 14 1 6 Z" /><rect x="11" y="3" width="4" height="6" /></svg></div>
       <div className="tv-narr-body">
-        <small>{view ? '▸ TX // THE CUBE' : '● OBSERVING'}</small>
-        {view && <p aria-label={view.text}>{view.text.slice(0, view.shown)}{view.shown < view.text.length && <i className="tv-caret" aria-hidden="true">▌</i>}</p>}
+        <small>▸ TX // THE CUBE</small>
+        {v && <p aria-label={v.text}>{v.text.slice(0, v.shown)}{view && v.shown < v.text.length && <i className="tv-caret" aria-hidden="true">▌</i>}</p>}
       </div>
     </div>
   );
