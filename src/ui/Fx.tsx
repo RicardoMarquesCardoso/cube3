@@ -74,7 +74,7 @@ export function Background({ fps }: { fps: number }) {
   return (
     <div className="bgl" aria-hidden="true">
       <svg className="pop" viewBox="0 0 390 844" preserveAspectRatio="none"><path d={d} stroke="#8B6CFF" strokeWidth=".7" fill="none" opacity=".09" /></svg>
-      <svg className="ghost" viewBox="0 0 390 844" preserveAspectRatio="none"><path d={d} stroke="#36E3FF" strokeWidth=".6" fill="none" opacity=".045" /></svg>
+      <svg className="fx-ghost" viewBox="0 0 390 844" preserveAspectRatio="none"><path d={d} stroke="#36E3FF" strokeWidth=".6" fill="none" opacity=".045" /></svg>
       {t.map((s, i) => <div key={i} className="fx tile" style={s} />)}
       <div className="mono" style={{ position: 'absolute', left: 14, bottom: 84, fontSize: 8, letterSpacing: '.14em', color: '#2A3240' }}>GPU FALLBACK // RENDER PIPELINE DEGRADED // {fps} FPS</div>
     </div>

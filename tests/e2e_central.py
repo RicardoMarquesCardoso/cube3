@@ -72,14 +72,13 @@ with sync_playwright() as pw:
     tv.screenshot(path=f'{SHOTS}/tv-02-lobby.png')
     tv.get_by_role('button', name='Enable sound').click()
     # THE CUBE: the narrator strip says its first line when the TV links, typed in light red
-    tv.locator('.tv-narr.on').wait_for(timeout=8000)
+    # (no narrator on the lobby screen since 8d8000a: the first line shows once the election starts)
     heard = []
     def narr(tag):
         n = tv.locator('.tv-narr p')
         txt = n.get_attribute('aria-label') if n.count() else None
         if txt and txt not in heard: heard.append(txt); print(f'  CUBE [{tag}]:', txt)
         return txt
-    narr('link')
 
     shot_mo = set()
     def moment(kind, timeout=9, settle=2.6):   # the TV's big moment for a decided match (src/ui/Moments.tsx)
@@ -172,14 +171,19 @@ with sync_playwright() as pw:
         if cur and cur['status'] == 'awaiting_confirmation': act(phone, {'type': 'matchConfirm', 'id': m['key']})
         if m['key'] != 'final': moment('out')
     print('moments on the TV:', sorted(shot_mo))
-    wait_text(tv, 'THE CUBE HAS CHOSEN ITS CHAMPION', 15000)
+    wait_text(tv, 'PROTOCOL COMPLETE // CHAMPION', 15000)
     for _ in range(20):
         narr('champion'); time.sleep(0.5)
     tv.screenshot(path=f'{SHOTS}/tv-10-champion.png')
     print('THE CUBE said:', len(heard), 'lines · recorded clips played:', clips)
     for c in ['all_players_ready.mp3', 'tournament_welcome.mp3', 'tournament_purpose.mp3', 'tournament_start.mp3', 'draft_start.mp3']: assert c in clips, (c, clips)
-    tv.locator('.tv-recap').wait_for(timeout=40000)
-    assert 'MOMENT OF THE NIGHT' in tv.locator('.tv-main').inner_text()
-    time.sleep(1); tv.screenshot(path=f'{SHOTS}/tv-11-recap.png')
+    assert tv.locator('.tv-ca-route .tv-ca-chip').count() >= 1, "the champion's route"
+    tv.locator('.tv-rc-order').wait_for(timeout=40000)
+    time.sleep(1); tv.screenshot(path=f'{SHOTS}/tv-11-recap-1.png')
+    tv.locator('.tv-rc-num').wait_for(timeout=15000)
+    assert 'MATCHES' in tv.locator('.tv-main').inner_text()
+    time.sleep(1); tv.screenshot(path=f'{SHOTS}/tv-12-recap-2.png')
+    if tv.locator('.tv-rc-awards').count() or tv.locator('.tv-rc-awards').first.wait_for(timeout=15000) is None:
+        time.sleep(1); tv.screenshot(path=f'{SHOTS}/tv-13-recap-3.png')
     print('page errors:', errors or 'none')
     browser.close()

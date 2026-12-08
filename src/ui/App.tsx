@@ -260,7 +260,7 @@ export function App() {
           </div>
         </div>
         <div className="row">
-          {isHost && <button className="pill mono" style={{ background: 'none', cursor: 'pointer', minHeight: 30 }} onClick={() => setOps(true)} aria-label="Operator console">OPS</button>}
+          {isHost && <button className="pill mono" style={{ background: 'none', cursor: 'pointer' }} onClick={() => setOps(true)} aria-label="Operator console">OPS</button>}
           <span className="pill mono">{me && screen === 'event' ? nameOf(me) : PILL[skin]}</span>
           <button className="iconbtn" aria-label={sound ? 'Mute sound' : 'Enable sound'} onClick={() => setSound(!sound)}>
             <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
