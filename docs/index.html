@@ -382,11 +382,12 @@ body:has(.lc-over) .x3q,body:has(.lc-over) .x3r,body:has(.lc-over) .x3t,body:has
 
 /* header pills (OPS button + name) share one height */
 header.bar .pill{height:30px;display:inline-flex;align-items:center;line-height:1;margin:0}
-/* narrator: overlays the bottom of the main area only while THE CUBE speaks, see-through, then hides */
-.tv{grid-template-rows:auto 1fr auto}.tv-head{grid-row:1}.tv-main{grid-row:2}.tv-ticker{grid-row:3}
-.tv-narr{grid-row:2;align-self:end;position:relative;z-index:5;border-top:0;background:linear-gradient(90deg,#1a07098c,#05070a59 55%,transparent);backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px);opacity:0;transform:translateY(100%);pointer-events:none;transition:opacity .35s ease,transform .35s ease}
-.tv-narr.on{opacity:1;transform:none}
 .tv-spot-life.idle{opacity:.55}
+/* narrator: a video-game speech bubble floating over the screen (out of the layout, nothing moves);
+   rises from below while THE CUBE speaks, sinks and fades right after */
+.tv-narr{position:absolute;left:50%;bottom:5.2vw;z-index:6;width:max-content;max-width:72vw;height:auto;padding:1vw 1.6vw;gap:1.2vw;border:2px solid #ff2d2d99;border-radius:1vw;background:#0d0508b8;backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);box-shadow:0 0 2vw #ff2d2d40,0 1vw 3vw #000a;opacity:0;transform:translate(-50%,3vw);pointer-events:none;transition:opacity .35s ease,transform .45s cubic-bezier(.2,.9,.3,1.2)}
+.tv-narr.on{opacity:1;transform:translate(-50%,0)}
+.tv-narr:after{content:"";position:absolute;left:50%;bottom:-.95vw;width:1.6vw;height:1.6vw;margin-left:-.8vw;background:#0d0508;border-right:2px solid #ff2d2d99;border-bottom:2px solid #ff2d2d99;transform:rotate(45deg)}
 </style>
 </head>
 <body>
