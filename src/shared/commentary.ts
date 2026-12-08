@@ -139,6 +139,8 @@ function build(s: EventState): Line[] {
 }
 
 // ───────── recap ─────────
+export interface RecapTile { k: string; v: string; sub: string; who?: string; tone?: 'gold' | 'red' }
+export interface Award { name: string; who: string; why: string; tone: 'gold' | 'cyan' | 'red' | 'violet' | 'amber' }
 export interface Recap {
   /** final order: id, place, note (how far they got / record) */
   order: { id: string; place: number; note: string }[];
@@ -146,7 +148,19 @@ export interface Recap {
   route: { label: string; opp: string; score: string; won: boolean | null }[];
   moment: Line | null;
   stats: { k: string; v: string }[];
+  /** the champion's record over every match of the night, and the final */
+  record: { w: number; d: number; l: number } | null;
+  final: { opp: string; score: string } | null;
+  /** from the first result's match start to the last result, e.g. 4H12 */
+  duration: string | null;
+  /** numbers of the night (only the ones there is data for) */
+  tiles: RecapTile[];
+  /** distinctions of the night, computed from confirmed matches and games (only the ones that happened) */
+  awards: Award[];
 }
+const minsShort = (ms: number) => `${Math.max(1, Math.round(ms / 60000))}′`;
+const hhmm = (ms: number) => `${Math.floor(ms / 3600000)}H${N2(Math.round((ms % 3600000) / 60000))}`;
+const botOnly = (m: AnyMatch) => /^bot/i.test(m.a) && /^bot/i.test(m.b);
 export function recap(s: EventState): Recap {
   const all = completed(s), champ = s.champion;
   const L = s.league, rows = L ? rankRows(s) : [];
@@ -170,21 +184,67 @@ export function recap(s: EventState): Recap {
     const x = score(m), mine = m.a === champ ? x.a : x.b, theirs = m.a === champ ? x.b : x.a;
     return { label: isKo(m) ? koLabel(s, m.key) : `ROUND ${m.round}`, opp: m.a === champ ? m.b : m.a, score: `${mine}–${theirs}`, won: mine > theirs ? true : mine < theirs ? false : null };
   }) : [];
+  const record = champ ? { w: route.filter((x) => x.won === true).length, d: route.filter((x) => x.won === null).length, l: route.filter((x) => x.won === false).length } : null;
+  const fin = s.ko?.final && s.ko.final.status === 'completed' && champ ? s.ko.final : null;
+  const final = fin ? (() => { const x = score(fin), me = fin.a === champ; return { opp: me ? fin.b : fin.a, score: me ? `${x.a}–${x.b}` : `${x.b}–${x.a}` }; })() : null;
   const lines = commentary(s).filter((l) => l.key !== 'champ');
   const moment = lines.length ? [...lines].sort((a, b) => b.weight - a.weight || b.at - a.at)[0] : null;
   const games = all.flatMap((m) => m.games ?? []);
-  const timed = all.filter((m) => m.startedAt && !m.manual && (m.games ?? []).some((x) => x.by !== 'manual')).map((m) => ({ m, ms: endOf(m) - m.startedAt! })).sort((a, b) => b.ms - a.ms);
+  // real matches only for durations: bot against bot is simulated, and under a minute is a manual report
+  const timed = all.filter((m) => m.startedAt && !m.manual && !botOnly(m) && (m.games ?? []).some((x) => x.by !== 'manual'))
+    .map((m) => ({ m, ms: endOf(m) - m.startedAt! })).filter((x) => x.ms >= 60000).sort((a, b) => b.ms - a.ms);
   const stats: { k: string; v: string }[] = [
     { k: 'MATCHES', v: String(all.length) },
     { k: 'GAMES', v: `${games.length} · ${games.filter((g) => g.by === 'life').length} ON LIFE · ${games.filter((g) => g.by === 'concede').length} CONCEDED` },
   ];
+  const tiles: RecapTile[] = [{ k: 'MATCHES', v: String(all.length), sub: `${games.length} games · ${games.filter((g) => g.by === 'life').length} on life · ${games.filter((g) => g.by === 'concede').length} conceded` }];
+  // the biggest drop between two points of a life curve
+  let swing: { d: number; who: string; was: number; is: number; where: string } | null = null;
+  for (const m of all) for (const g of m.games ?? []) {
+    const c = g.curve ?? [];
+    for (let i = 1; i < c.length; i++) for (const side of [0, 1] as const) {
+      const d = c[i - 1][side + 1] - c[i][side + 1];
+      if (d > 0 && (!swing || d > swing.d)) swing = { d, who: side === 0 ? m.a : m.b, was: c[i - 1][side + 1], is: c[i][side + 1], where: isKo(m) ? koLabel(s, m.key).toLowerCase() : `round ${m.round}` };
+    }
+  }
+  if (swing && swing.d >= 3) tiles.push({ k: 'BIGGEST SWING', v: `−${swing.d}`, sub: `${nameOf(swing.who)}, ${swing.was} → ${swing.is}, ${swing.where}`, who: swing.who, tone: 'red' });
   if (timed.length) {
     const lo = timed[0], hi = timed[timed.length - 1];
     stats.push({ k: 'LONGEST MATCH', v: `${mins(lo.ms)} · ${nameOf(lo.m.a)} VS ${nameOf(lo.m.b)}` });
-    if (timed.length > 1) stats.push({ k: 'FASTEST MATCH', v: `${mins(hi.ms)} · ${nameOf(hi.m.a)} VS ${nameOf(hi.m.b)}` });
+    tiles.push({ k: 'LONGEST MATCH', v: minsShort(lo.ms), sub: `${nameOf(lo.m.a)} vs ${nameOf(lo.m.b)}` });
+    if (timed.length > 1) {
+      stats.push({ k: 'FASTEST MATCH', v: `${mins(hi.ms)} · ${nameOf(hi.m.a)} VS ${nameOf(hi.m.b)}` });
+      tiles.push({ k: 'FASTEST MATCH', v: minsShort(hi.ms), sub: `${nameOf(hi.m.a)} vs ${nameOf(hi.m.b)}` });
+    }
   }
-  if (s.deck?.endedAt) stats.push({ k: 'DECKBUILDING', v: mins(s.deck.endedAt - s.deck.startedAt) });
-  const lastAt = Math.max(0, ...all.map(endOf));
-  if (lastAt > s.createdAt) stats.push({ k: 'PROTOCOL', v: `${Math.floor((lastAt - s.createdAt) / 3600000)}H${N2(Math.round(((lastAt - s.createdAt) % 3600000) / 60000))}` });
-  return { order, route, moment, stats };
+  if (s.deck?.endedAt) {
+    stats.push({ k: 'DECKBUILDING', v: mins(s.deck.endedAt - s.deck.startedAt) });
+    const last = Object.entries(s.deck.ready).filter(([p]) => !/^bot/i.test(p)).sort((a, b) => b[1] - a[1])[0];
+    tiles.push({ k: 'DECKBUILDING', v: minsShort(s.deck.endedAt - s.deck.startedAt), sub: last ? `last ready: ${nameOf(last[0])}` : s.deck.forced ? 'started by the operator' : 'everyone ready', who: last?.[0] });
+  }
+  const firstAt = Math.min(...all.map((m) => m.startedAt ?? endOf(m))), lastAt = Math.max(0, ...all.map(endOf));
+  if (lastAt > s.createdAt) stats.push({ k: 'PROTOCOL', v: hhmm(lastAt - s.createdAt) });
+  const duration = all.length && lastAt > firstAt ? hhmm(lastAt - firstAt) : null;
+  if (lastAt > s.createdAt) tiles.push({ k: 'PROTOCOL', v: hhmm(lastAt - s.createdAt), sub: 'from the lobby to the last result' });
+  // ── distinctions of the night ──
+  const awards: Award[] = [];
+  if (champ && record && record.l === 0 && route.length) awards.push({ name: 'UNDEFEATED', who: champ, why: 'champion without losing a match', tone: 'gold' });
+  const comeback = [...all].reverse().find((m) => { const w = winnerOf(m), g = m.games ?? []; return w && g.length >= 2 && g[0].winner !== w; });
+  if (comeback) { const w = winnerOf(comeback)!, o = w === comeback.a ? comeback.b : comeback.a, x = score(comeback); awards.push({ name: 'COMEBACK', who: w, why: `lost game 1 to ${nameOf(o)}, won ${Math.max(x.a, x.b)}–${Math.min(x.a, x.b)}`, tone: 'cyan' }); }
+  let edge: { who: string; life: number } | null = null;
+  for (const m of all) for (const g of m.games ?? []) {
+    if (!g.life || g.by === 'manual') continue;
+    const life = g.winner === m.a ? g.life[0] : g.life[1];
+    if (life > 0 && life <= 3 && (!edge || life < edge.life)) edge = { who: g.winner, life };
+  }
+  if (edge) awards.push({ name: edge.life === 1 ? 'ONE LIFE' : 'ON THE EDGE', who: edge.who, why: `won a game on ${edge.life} life`, tone: 'red' });
+  const slayer = [...koAll(s.ko)].reverse().find((m) => m.status === 'completed' && !m.key.startsWith('po') && winnerOf(m) && (winnerOf(m) === m.a ? m.seedA > m.seedB && m.seedB === 1 : m.seedB > m.seedA && m.seedA === 1));
+  if (slayer) awards.push({ name: 'GIANT SLAYER', who: winnerOf(slayer)!, why: 'beat the #1 seed', tone: 'violet' });
+  const sweeps = new Map<string, number>();
+  for (const m of all) { const g = m.games ?? [], w = winnerOf(m), x = score(m); if (w && Math.abs(x.a - x.b) === 2 && g.length === 2 && g.every((y) => y.by === 'life')) sweeps.set(w, (sweeps.get(w) ?? 0) + 1); }
+  const sw = [...sweeps].sort((a, b) => b[1] - a[1])[0];
+  if (sw) awards.push({ name: sw[1] > 1 ? `CLEAN SWEEP ×${sw[1]}` : 'CLEAN SWEEP', who: sw[0], why: sw[1] > 1 ? `${sw[1]} 2–0s, every game on life` : 'a 2–0 with both games on life', tone: 'cyan' });
+  const first = all.find((m) => winnerOf(m));
+  if (first && awards.length < 6) awards.push({ name: 'FIRST BLOOD', who: winnerOf(first)!, why: 'won the first match of the night', tone: 'amber' });
+  return { order, route, moment, stats, record, final, duration, tiles, awards: awards.slice(0, 6) };
 }
