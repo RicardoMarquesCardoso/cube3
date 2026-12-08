@@ -148,7 +148,7 @@ export function NarratorStrip({ view }: { view: NarratorView | null }) {
       <div className="tv-eye" aria-hidden="true"><svg viewBox="0 0 26 12"><path d="M1 6 Q13 -2 25 6 Q13 14 1 6 Z" /><rect x="11" y="3" width="4" height="6" /></svg></div>
       <div className="tv-narr-body">
         <small>▸ TX // THE CUBE</small>
-        {v && <p aria-label={v.text}>{v.text.slice(0, v.shown)}{view && v.shown < v.text.length && <i className="tv-caret" aria-hidden="true">▌</i>}</p>}
+        {v && <p className="typed" aria-label={v.text}><span className="gh" aria-hidden="true">{v.text}<i className="tv-caret">▌</i></span><span>{v.text.slice(0, v.shown)}{view && v.shown < v.text.length && <i className="tv-caret" aria-hidden="true">▌</i>}</span></p>}
       </div>
     </div>
   );

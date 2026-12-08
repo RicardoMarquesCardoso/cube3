@@ -493,3 +493,6 @@ header.bar .pill{height:30px;display:inline-flex;align-items:center;line-height:
 .tv-spot.low-a .tv-glint.a,.tv-spot.low-b .tv-glint.b{opacity:.28}
 .tv-spot.edge.low-a .tv-glint.a,.tv-spot.edge.low-b .tv-glint.b{opacity:.7;filter:drop-shadow(0 0 .4vw #FF2D2D)}
 @media (prefers-reduced-motion:reduce){.tv-spot-cube,.tv.talk .tv-spot-cube .c-red{animation:none}}
+/* typed text keeps its final size (08/12): the full line sits invisible under the letters being typed */
+p.typed{display:grid}p.typed>span{grid-area:1/1}p.typed>.gh{visibility:hidden}
+.tv-narr p.typed{display:grid}.tv-narr p.typed>span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}

@@ -67,7 +67,7 @@ function Tx({ name, text, t, size, dim, typing = true }: { name: string; text: s
   const n = typing ? Math.max(0, Math.min(text.length, Math.floor(((t - TYPE_DELAY) / 1000) * TYPE_CPS))) : text.length;
   return (
     <div className={`tv-tx ${size} ${dim ? 'dim' : ''}`}>
-      <div><small>▸ TX // {name}</small><p aria-label={text}>“{text.slice(0, n)}{n >= text.length ? '”' : ''}{typing && n < text.length && <i className="tv-caret" aria-hidden="true">▌</i>}</p></div>
+      <div><small>▸ TX // {name}</small><p className="typed" aria-label={text}><span className="gh" aria-hidden="true">“{text}”{typing && <i className="tv-caret">▌</i>}</span><span>“{text.slice(0, n)}{n >= text.length ? '”' : ''}{typing && n < text.length && <i className="tv-caret" aria-hidden="true">▌</i>}</span></p></div>
     </div>
   );
 }

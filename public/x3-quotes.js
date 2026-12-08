@@ -175,6 +175,7 @@
 .x3t .box{border:1px solid var(--a);background:color-mix(in srgb,var(--a) 9%,#05070Af2);padding:9px 11px 11px;clip-path:polygon(10px 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%,0 10px)}
 .x3t .hd{font-family:"JetBrains Mono",monospace;font-size:10px;letter-spacing:.14em;color:var(--dim);margin-bottom:5px}
 .x3t p{margin:0;font-size:15px;line-height:1.3;font-weight:600;color:var(--ink)}
+.x3t p{display:grid}.x3t p>.gh,.x3t p>.tw{grid-area:1/1}.x3t .gh{visibility:hidden}
 .x3t .car{display:inline-block;width:7px;height:14px;background:var(--a);vertical-align:-2px;margin-left:3px;animation:x3car 1s steps(1) infinite}
 @keyframes x3car{50%{opacity:0}}
 .x3r{position:fixed;z-index:80}
@@ -249,7 +250,7 @@
     const b = document.createElement("div");
     b.className = "x3t";
     b.setAttribute("aria-live", "polite");
-    b.innerHTML = '<div class="tail"></div><div class="box"><div class="hd"></div><p><span class="tx"></span><span class="car"></span></p></div>';
+    b.innerHTML = '<div class="tail"></div><div class="box"><div class="hd"></div><p><span class="gh" aria-hidden="true"></span><span class="tw"><span class="tx"></span><span class="car"></span></span></p></div>';
     half.appendChild(b);
     return { key, b, prev: null, dmgFired: false, healFired: false, timers: [] };
   }
@@ -269,6 +270,7 @@
     const q = draw(st.key, kind);
     if (!q) return;
     st.timers.forEach(clearTimeout); st.timers = [];
+    reserve(st.b, q);
     placeHalf(half, st);
     const t = st.b.querySelector(".tx");
     st.b.querySelector(".hd").textContent = "▸ TX // " + ((half.querySelector(".lc-who b") || {}).textContent || st.key).trim();
@@ -335,7 +337,10 @@
 
   /* ---------- match results (league "your match" card and knockout cards) ---------- */
   const seen = new Set(), live = [];
+  // the full phrase sits invisible under the typed text, so the bubble has its final size from the first letter
+  function reserve(b, q) { const g = b.querySelector(".gh"); if (g) { g.textContent = q; g.appendChild(document.createElement("span")).className = "car"; } }
   function typeInto(b, name, q) {
+    reserve(b, q);
     b.querySelector(".hd").textContent = "\u25B8 TX // " + name;
     const t = b.querySelector(".tx"), timers = [];
     if (RM.matches) t.textContent = q;
@@ -348,7 +353,7 @@
     const b = document.createElement("div");
     b.className = "x3t x3r";
     b.setAttribute("aria-live", "polite");
-    b.innerHTML = '<div class="tail"></div><div class="box"><div class="hd"></div><p><span class="tx"></span><span class="car"></span></p></div>';
+    b.innerHTML = '<div class="tail"></div><div class="box"><div class="hd"></div><p><span class="gh" aria-hidden="true"></span><span class="tw"><span class="tx"></span><span class="car"></span></span></p></div>';
     const app = document.querySelector(".app") || document.body;
     ["--a", "--dim", "--ink"].forEach(v => b.style.setProperty(v, getComputedStyle(app).getPropertyValue(v)));
     document.body.appendChild(b);
