@@ -8,8 +8,7 @@
     "build": "node build.mjs",
     "test": "node scripts/test.mjs",
     "typecheck": "tsc -p tsconfig.json",
-    "dev": "node scripts/dev-server.mjs",
-    "voice:lines": "node scripts/voice-lines.mjs"
+    "dev": "node scripts/dev-server.mjs"
   },
   "dependencies": {
     "react": "19.2.8",

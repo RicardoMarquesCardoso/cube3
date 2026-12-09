@@ -75,8 +75,8 @@ with sync_playwright() as pw:
     # (no narrator on the lobby screen since 8d8000a: the first line shows once the election starts)
     heard = []
     def narr(tag):
-        n = tv.locator('.tv-narr p')
-        txt = n.get_attribute('aria-label') if n.count() else None
+        n = tv.locator('.tv-narr.on .tv-narr-cap')
+        txt = n.inner_text().strip() if n.count() else None
         if txt and txt not in heard: heard.append(txt); print(f'  CUBE [{tag}]:', txt)
         return txt
 
@@ -105,13 +105,13 @@ with sync_playwright() as pw:
     act(phone, {'type': 'beginDraft'})
     time.sleep(2.5); act(phone, {'type': 'confirmPick'}) if not state(phone)['draft']['confirmed'].get('gui') else None
     wait_text(tv, 'PACK 1/3'); time.sleep(1)
-    for _ in range(120):   # the recorded opening (four clips, ~25 s) plays first
-        if 'left' in (narr('draft') or ''): break
+    for _ in range(160):   # the recorded opening (four clips, ~21 s) plays first, then the draft intro
+        if 'PASS LEFT' in (narr('draft') or ''): break
         time.sleep(0.5)
     time.sleep(2.5); tv.screenshot(path=f'{SHOTS}/tv-05-draft.png')
     tv.set_viewport_size({'width': 1896, 'height': 870}); time.sleep(.6); tv.screenshot(path=f'{SHOTS}/tv-05-draft-short.png')
     tv.evaluate("document.querySelector('.tv-drs').classList.replace('calm','crit')"); tv.screenshot(path=f'{SHOTS}/tv-05-draft-short-crit.png'); tv.set_viewport_size({'width': 1920, 'height': 1080})
-    assert any('left' in h for h in heard), heard
+    assert any('PASS LEFT' in h for h in heard), heard
     act(phone, {'type': 'hostSkipDraft', 'scope': 'draft'})
     wait_text(tv, 'DECKBUILDING · NO TIME LIMIT'); time.sleep(4); narr('deck'); tv.screenshot(path=f'{SHOTS}/tv-06-deckbuilding.png')
     act(phone, {'type': 'deckReady', 'ready': True})
@@ -178,7 +178,11 @@ with sync_playwright() as pw:
         narr('champion'); time.sleep(0.5)
     tv.screenshot(path=f'{SHOTS}/tv-10-champion.png')
     print('THE CUBE said:', len(heard), 'lines · recorded clips played:', clips)
-    for c in ['all_players_ready.mp3', 'tournament_welcome.mp3', 'tournament_purpose.mp3', 'tournament_start.mp3', 'draft_start.mp3']: assert c in clips, (c, clips)
+    for c in ['all_players_ready.mp3', 'tournament_start.mp3', 'tournament_welcome.mp3', 'tournament_purpose.mp3', 'draft_format.mp3', 'draft_rules.mp3', 'draft_start.mp3']: assert c in clips, (c, clips)
+    assert any(c.startswith('pass_left_') for c in clips), clips
+    import json, os
+    known = set(json.load(open('docs/voice/manifest.json')))
+    assert all(c[:-4] in known for c in clips), [c for c in clips if c[:-4] not in known]   # only the new recordings
     assert tv.locator('.tv-ca-route .tv-ca-chip').count() >= 1, "the champion's route"
     tv.locator('.tv-rc-order').wait_for(timeout=40000)
     time.sleep(1); tv.screenshot(path=f'{SHOTS}/tv-11-recap-1.png')

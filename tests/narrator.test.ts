@@ -1,11 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readdirSync } from 'node:fs';
 import { seeded } from './helpers';
 import { fullEvent } from './fullevent';
 import type { EventState } from '../src/shared/engine';
-import { CUES, CUE, cuesFor, render, nextFrom, clipList, lineText, History, Spoken, Cue } from '../src/shared/narrator';
+import { EVENTS, EVENT, NAME_CLIPS, UNASSIGNED, cuesFor, render, nextFrom, stillDue, lengthMs, History, Spoken, Cue } from '../src/shared/narrator';
+import { CLIPS, CLIP } from '../src/shared/voice';
+import { ROSTER } from '../src/domain/profiles';
 
-/** What the TV narrator would queue, state after state. */
+/** What the TV would queue, state after state. */
 function watch(states: EventState[]): Cue[] {
   const out: Cue[] = [], said = new Set<string>();
   let prev: EventState | null = null;
@@ -16,29 +19,58 @@ function watch(states: EventState[]): Cue[] {
   return out;
 }
 
-test('narrator: a whole 8-player event gives each moment once, in order', async () => {
+test('voice files: exactly the 100 recordings are installed, nothing else, all in the catalog', () => {
+  const files = readdirSync('public/voice').filter((f) => f.endsWith('.mp3')).map((f) => f.slice(0, -4)).sort();
+  assert.equal(files.length, 100);
+  assert.deepEqual(files, CLIPS.map((c) => c.id).sort(), 'no old recording left, none missing');
+  assert.equal(CLIPS.filter((c) => c.set === 'original').length, 70);
+  assert.equal(CLIPS.filter((c) => c.set === 'new').length, 20);
+  assert.equal(CLIPS.filter((c) => c.set === 'name').length, 10);
+  assert.deepEqual(readdirSync('public/voice').filter((f) => !f.endsWith('.mp3')), [], 'no other files in the voice folder');
+});
+
+test('voice catalog: every announcement plays only installed recordings; every recording but the unassigned ones has a moment', () => {
+  const used = new Set<string>();
+  for (const e of EVENTS) for (const v of e.variants) for (const id of v) { assert.ok(CLIP[id], `${e.id}: ${id} is installed`); used.add(id); }
+  for (const id of Object.values(NAME_CLIPS)) { assert.ok(CLIP[id], id); used.add(id); }
+  const unused = CLIPS.map((c) => c.id).filter((id) => !used.has(id));
+  assert.deepEqual(unused.sort(), [...UNASSIGNED].sort());
+  // the 20 new event lines are each on the moment they were made for
+  const where: Record<string, string> = {
+    vote_runoff_01: 'VOTE_RUNOFF', cube_decides_01: 'CUBE_DECIDES', vote_done_01: 'VOTE_DONE', format_set_01: 'FORMAT_SET', seating_01: 'SEATING',
+    booster_2_01: 'BOOSTER_2', booster_3_01: 'BOOSTER_3', pick_timeout_01: 'PICK_TIMEOUT', pick_timeout_02: 'PICK_TIMEOUT', pick_timeout_03: 'PICK_TIMEOUT',
+    result_upset_01: 'RESULT_UPSET', result_comeback_01: 'RESULT_COMEBACK', result_edge_01: 'RESULT_EDGE', result_draw_01: 'RESULT_DRAW',
+    qualified_01: 'QUALIFIED', eliminated_math_01: 'ELIMINATED_MATH', tiebreak_01: 'TIEBREAK', sudden_death_01: 'SUDDEN_DEATH',
+    ko_eliminated_01: 'KO_ELIMINATED', champion_upset_01: 'CHAMPION_UPSET',
+  };
+  for (const [id, ev] of Object.entries(where)) assert.ok(EVENT[ev].variants.some((v) => v.includes(id)), `${id} → ${ev}`);
+  // every player of the roster has a name recording, by id
+  for (const p of ROSTER) assert.equal(NAME_CLIPS[p.id], `name_${p.id}`);
+});
+
+test('voice: a whole 8-player event announces each moment once, in order', async () => {
   const states = await fullEvent(8);
   const cues = watch(states), ids = cues.map((c) => c.cue);
-  if (process.env.PEEK) { const h: History = {}, r = seeded(5); for (const c of cues) console.log(`${c.cue.padEnd(16)} ${render(c, r, h).text}`); }
   assert.equal(ids[0], 'SYSTEM_ONLINE');
-  for (const c of ['PROTOCOL_OPEN', 'VOTE_RUNOFF', 'VOTE_DONE', 'FORMAT_SET', 'SEATING', 'DRAFT_START', 'BOOSTER_2', 'BOOSTER_3', 'DRAFT_COMPLETE', 'PLAY_START', 'ROUND_START', 'CUT', 'SUDDEN_DEATH', 'KO_ELIMINATED', 'FINAL_SET', 'PROTOCOL_END'])
+  for (const c of ['PROTOCOL_OPEN', 'VOTE_RUNOFF', 'VOTE_DONE', 'FORMAT_SET', 'SEATING', 'DRAFT_START', 'BOOSTER_2', 'BOOSTER_3', 'DRAFT_COMPLETE', 'PLAY_START',
+    'ROUND_START', 'MATCH_START', 'ROUND_COMPLETE', 'CUT', 'SEMIFINAL_START', 'FINAL_START', 'SUDDEN_DEATH', 'KO_ELIMINATED', 'PROTOCOL_END'])
     assert.ok(ids.includes(c), `cue ${c} — got ${ids.join(' ')}`);
   assert.ok(ids.includes('CHAMPION') || ids.includes('CHAMPION_UPSET'));
   assert.ok(ids.some((c) => c.startsWith('RESULT')));
   const once = (c: string) => ids.filter((x) => x === c).length;
-  for (const c of ['PROTOCOL_OPEN', 'SEATING', 'DRAFT_START', 'BOOSTER_2', 'BOOSTER_3', 'DRAFT_COMPLETE', 'PLAY_START', 'CUT', 'FINAL_SET', 'PROTOCOL_END']) assert.equal(once(c), 1, c);
-  // the draft speaks at the start of each booster, never on every pass (45 picks)
-  assert.equal(ids.filter((c) => c === 'DRAFT_START' || c.startsWith('BOOSTER_')).length, 3);
+  for (const c of ['PROTOCOL_OPEN', 'SEATING', 'DRAFT_START', 'BOOSTER_2', 'BOOSTER_3', 'DRAFT_COMPLETE', 'PLAY_START', 'CUT', 'SEMIFINAL_START', 'FINAL_START', 'PROTOCOL_END']) assert.equal(once(c), 1, c);
+  // the draft speaks at the start of each booster (with the direction), never on every pass
   assert.deepEqual(cues.filter((c) => c.then).map((c) => c.then), ['PASS_LEFT', 'PASS_RIGHT', 'PASS_LEFT']);
-  const order = ['PROTOCOL_OPEN', 'SEATING', 'DRAFT_START', 'DRAFT_COMPLETE', 'PLAY_START', 'CUT', 'FINAL_SET', 'PROTOCOL_END'].map((c) => ids.indexOf(c));
+  const order = ['PROTOCOL_OPEN', 'SEATING', 'DRAFT_START', 'DRAFT_COMPLETE', 'PLAY_START', 'CUT', 'SEMIFINAL_START', 'FINAL_START', 'PROTOCOL_END'].map((c) => ids.indexOf(c));
   assert.deepEqual(order, [...order].sort((a, b) => a - b));
-  // the knockout loser is named; the champion is named
-  const ko = cues.filter((c) => c.cue === 'KO_ELIMINATED');
-  assert.ok(ko.length >= 2, 'each semifinal (and tiebreak) loser; the final loser gets the champion line instead');
-  assert.ok(ko.every((c) => c.player));
+  // only one line per league result: never an ordinary result and a special one for the same match
+  const perMatch = new Map<string, number>();
+  for (const c of cues.filter((x) => x.cue.startsWith('RESULT') && x.key.startsWith('m:'))) perMatch.set(c.key, (perMatch.get(c.key) ?? 0) + 1);
+  for (const n of perMatch.values()) assert.equal(n, 1);
+  assert.ok(cues.filter((c) => c.cue === 'KO_ELIMINATED').every((c) => c.player));
 });
 
-test('narrator: the TV linking mid-event says nothing from the backlog', async () => {
+test('voice: the TV linking mid-event announces nothing from the backlog', async () => {
   const states = await fullEvent(4);
   const mid = states.findIndex((s) => s.phase === 'league');
   const cues = watch(states.slice(mid));
@@ -46,73 +78,70 @@ test('narrator: the TV linking mid-event says nothing from the backlog', async (
   assert.ok(!cues.some((c) => ['PROTOCOL_OPEN', 'DRAFT_START', 'DRAFT_COMPLETE'].includes(c.cue)));
 });
 
-test('narrator: pick timer — one subject late is named once per booster; half the table late is the group line', () => {
-  const T = 1_765_000_000_000;
-  const base: EventState = {
-    v: 1, id: 'e', code: 'E', createdAt: T, phase: 'draft', host: 'gui', players: ['gui', 'zeca', 'lomba', 'miguel'], cube: 'VINTAGE', format: 'champions',
-    vote: null, seats: ['gui', 'zeca', 'lomba', 'miguel'], league: null, ko: null, champion: null, log: [], fx: [], fxSeq: 0, announce: null,
-    draft: { pos: { pack: 1, pick: 3 }, confirmed: { gui: true, zeca: true, lomba: true }, startedAt: T, deadline: T + 130000, durationMs: 130000, transferUntil: 0, alarmed: false },
-  };
-  assert.deepEqual(cuesFor(base, base, T + 131000), [], 'not yet: 3 s of grace');
+const T = 1_765_000_000_000;
+const draftState = (confirmed: Record<string, boolean>, pick = 3): EventState => ({
+  v: 1, id: 'e', code: 'E', createdAt: T, phase: 'draft', host: 'gui', players: ['gui', 'zeca', 'lomba', 'miguel'], cube: 'VINTAGE', format: 'champions',
+  vote: null, seats: ['gui', 'zeca', 'lomba', 'miguel'], league: null, ko: null, champion: null, log: [], fx: [], fxSeq: 0, announce: null,
+  draft: { pos: { pack: 1, pick }, confirmed, startedAt: T, deadline: T + 130000, durationMs: 130000, transferUntil: 0, alarmed: false },
+} as EventState);
+
+test('pick timeout: one player late — 3 s, then name + line, once per booster; cancelled if they pick; several late — no timeout', () => {
+  const base = draftState({ gui: true, zeca: true, lomba: true });
+  assert.deepEqual(cuesFor(base, base, T + 131000), [], 'not before 3 s');
   const late = cuesFor(base, base, T + 134000);
   assert.equal(late.length, 1); assert.equal(late[0].cue, 'PICK_TIMEOUT'); assert.equal(late[0].player, 'miguel'); assert.equal(late[0].key, 'late:1:miguel');
-  const slow = { ...base, draft: { ...base.draft!, confirmed: { gui: true } } };
-  assert.equal(cuesFor(slow, slow, T + 136000)[0].cue, 'GROUP_SLOW');
-  assert.equal(cuesFor(slow, slow, T + 136000)[0].key, 'slow:1');
-  const fine = { ...base, draft: { ...base.draft!, confirmed: { gui: true, zeca: true, lomba: true, miguel: true } } };
-  assert.deepEqual(cuesFor(fine, fine, T + 200000), []);
+  const h: History = {};
+  const sp = render(late[0], seeded(1), h);
+  assert.equal(sp.clips[0], 'name_miguel', 'the name first');
+  assert.match(sp.clips[1], /^pick_timeout_0[123]$/, 'then one of the three timeout lines');
+  assert.equal(sp.clips.length, 2);
+  assert.ok(stillDue(sp, base), 'still late: plays');
+  assert.ok(!stillDue(sp, draftState({ gui: true, zeca: true, lomba: true, miguel: true })), 'picked meanwhile: cancelled');
+  assert.ok(!stillDue(sp, draftState({}, 4)), 'the pick moved on: cancelled');
+  // two late: no timeout announcement (half the table late is the slow-table line, a different moment)
+  const two = draftState({ gui: true, zeca: true });
+  assert.ok(!cuesFor(two, two, T + 140000).some((c) => c.cue === 'PICK_TIMEOUT'));
+  const three = draftState({ gui: true });
+  assert.deepEqual(cuesFor(three, three, T + 136000).map((c) => c.cue), ['GROUP_SLOW']);
+  // the late pick finally completes
+  const done = draftState({}, 4); done.draft!.deadline = T + 260000; // the next pick has its own timer
+  assert.deepEqual(cuesFor(base, done, T + 140000).map((c) => c.cue), ['ALL_SELECTIONS']);
+  assert.deepEqual(cuesFor(base, done, T + 129000).map((c) => c.cue), [], 'a pick done in time is not announced');
 });
 
-test('narrator: no variant repeats until all were said; names are their own clip', () => {
-  const h: History = {}, rng = seeded(9), n = CUE.SEATING.lines.length, said: string[] = [];
-  for (let i = 0; i < n; i++) said.push(render({ key: `k${i}`, cue: 'SEATING', prio: 2, at: 0 }, rng, h).segments[0].clip);
-  assert.equal(new Set(said).size, n);
-  const next = render({ key: 'x', cue: 'SEATING', prio: 2, at: 0 }, rng, h).segments[0].clip;
-  assert.notEqual(next, said[n - 1], 'never the same line twice in a row');
-  const r = render({ key: 'y', cue: 'KO_ELIMINATED', prio: 3, at: 0, player: 'marques' }, rng, h);
-  assert.deepEqual(r.segments[0], { clip: 'name_marques', text: 'Marquês.' });
-  assert.match(r.text, /^Marquês\. /);
-  const b = render({ key: 'z', cue: 'BOOSTER_2', prio: 3, at: 0, then: 'PASS_RIGHT' }, rng, h);
-  assert.equal(b.segments.length, 2); assert.match(b.segments[1].clip, /^pass_right_0\d$/);
+test('names: by player id; a player without a recording gets the line alone', () => {
+  const h: History = {};
+  const c = { key: 'k', cue: 'KO_ELIMINATED', prio: 3 as const, at: 0 };
+  assert.deepEqual(render({ ...c, player: 'marques' }, seeded(2), h).clips, ['name_marques', 'ko_eliminated_01']);
+  assert.deepEqual(render({ ...c, key: 'k2', player: 'bot2' }, seeded(2), h).clips, ['ko_eliminated_01'], 'no recording: not blocked');
+  const draw = render({ key: 'd', cue: 'RESULT_DRAW', prio: 1, at: 0 }, seeded(2), h);
+  assert.deepEqual(draw.clips, ['result_draw_01'], 'no name when the line is not about one player');
 });
 
-test('narrator: recorded lines are preferred; the opening is four recorded clips in a row', () => {
-  const have = new Set(['system_online', 'all_players_ready', 'tournament_welcome', 'tournament_purpose', 'tournament_start', 'draft_start']);
-  const h: History = {}, rng = seeded(4);
-  for (let i = 0; i < 3; i++) assert.deepEqual(render({ key: `o${i}`, cue: 'SYSTEM_ONLINE', prio: 2, at: 0 }, rng, h, have).segments.map((x) => x.clip), ['system_online']);
-  const open = render({ key: 'p', cue: 'PROTOCOL_OPEN', prio: 3, at: 0 }, rng, h, have);
-  assert.deepEqual(open.segments.map((x) => x.clip), ['all_players_ready', 'tournament_welcome', 'tournament_purpose', 'tournament_start']);
-  assert.match(open.text, /^Excellent\. All specimens are accounted for\. We may proceed\. Welcome, contestants\./);
-  const d = render({ key: 'd', cue: 'DRAFT_START', prio: 3, at: 0, then: 'PASS_LEFT' }, rng, h, have);
-  assert.equal(d.segments[0].clip, 'draft_start'); assert.match(d.segments[1].clip, /^pass_left_0\d$/, 'the direction is still said (browser voice until recorded)');
-  // without recordings every variant is in the pool
-  const seen = new Set<string>(); const h2: History = {};
-  for (let i = 0; i < 10; i++) seen.add(render({ key: `s${i}`, cue: 'SYSTEM_ONLINE', prio: 2, at: 0 }, rng, h2).segments[0].clip);
-  assert.equal(seen.size, CUE.SYSTEM_ONLINE.lines.length);
+test('sequences: opening, draft intro + direction, booster change + direction', () => {
+  const h: History = {}, r = seeded(3);
+  assert.deepEqual(render({ key: 'o', cue: 'PROTOCOL_OPEN', prio: 3, at: 0 }, r, h).clips, ['all_players_ready', 'tournament_start', 'tournament_welcome', 'tournament_purpose']);
+  const d = render({ key: 'd', cue: 'DRAFT_START', prio: 3, at: 0, then: 'PASS_LEFT' }, r, h).clips;
+  assert.deepEqual(d.slice(0, 3), ['draft_format', 'draft_rules', 'draft_start']); assert.match(d[3], /^pass_left_0[1-4]$/);
+  const b = render({ key: 'b', cue: 'BOOSTER_2', prio: 3, at: 0, then: 'PASS_RIGHT' }, r, h).clips;
+  assert.match(b[0], /^pack_complete_0[123]$/); assert.equal(b[1], 'booster_2_01'); assert.match(b[2], /^pass_right_0[1-4]$/);
+  assert.ok(lengthMs(b) > 10000);
 });
 
-test('narrator queue: one at a time, priority first, low lines only after a long silence, stale lines dropped', () => {
-  const line = (key: string, prio: Spoken['prio'], at: number): Spoken => ({ key, cue: 'X', prio, at, segments: [], text: key });
+test('variants: no repeat until every variant was said', () => {
+  const h: History = {}, r = seeded(9), n = EVENT.GROUP_SLOW.variants.length, got: string[] = [];
+  for (let i = 0; i < n; i++) got.push(render({ key: `k${i}`, cue: 'GROUP_SLOW', prio: 1, at: 0 }, r, h).clips[0]);
+  assert.equal(new Set(got).size, n);
+  assert.notEqual(render({ key: 'x', cue: 'GROUP_SLOW', prio: 1, at: 0 }, r, h).clips[0], got[n - 1]);
+});
+
+test('queue: one at a time, priority first, low ones only after a long silence, stale dropped', () => {
+  const line = (key: string, prio: Spoken['prio'], at: number): Spoken => ({ key, cue: 'X', prio, at, clips: [], caption: key });
   const q = [line('low', 1, 0), line('high', 3, 100), line('norm', 2, 50)];
   const never = -1e9;
   assert.equal(nextFrom(q, 1000, never).line?.key, 'high');
-  assert.equal(nextFrom(q, 1000, never).rest.length, 2);
-  assert.equal(nextFrom(q, 1000, 900).line, null, 'pause after the last line');
-  assert.equal(nextFrom(q, 5000, 900).line?.key, 'high', 'after the pause');
-  assert.equal(nextFrom([line('low', 1, 9000)], 10000, 0).line, null, 'a low line needs 20 s of silence');
+  assert.equal(nextFrom(q, 1000, 900).line, null, 'pause after the last one');
+  assert.equal(nextFrom([line('low', 1, 9000)], 10000, 0).line, null, 'a low one needs 20 s of silence');
   assert.equal(nextFrom([line('low', 1, 25000)], 30000, 0).line?.key, 'low');
-  assert.deepEqual(nextFrom([line('low', 1, 0)], 30000, never).rest, [], 'stale low line dropped');
-});
-
-test('narrator lines follow the voice rules', () => {
-  for (const c of CUES) for (const t of c.lines.map((_, i) => lineText(c.id, i))) {
-    assert.ok(!/!/.test(t), `no exclamation: ${t}`);
-    assert.ok(/[.]$/.test(t), `ends with a full stop: ${t}`);
-    assert.ok(!/\b[A-Z]{2,}\b/.test(t), `no shouting: ${t}`);
-    if (c.lines.length && typeof c.lines[0] === 'string') assert.ok(t.length <= 110 || /contestants|specimens|selection/.test(t), `short: ${t}`);
-    assert.ok(!/\bcard|\bcards\b|mana|creature|spell/i.test(t), `never talks about cards: ${t}`);
-  }
-  const ids = clipList().map((r) => r.clip);
-  assert.equal(new Set(ids).size, ids.length);
-  for (const c of CUES) assert.ok(c.lines.length >= 3, c.id);
+  assert.deepEqual(nextFrom([line('low', 1, 0)], 30000, never).rest, [], 'stale dropped');
 });
