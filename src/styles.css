@@ -511,8 +511,6 @@ p.typed{display:grid}p.typed>span{grid-area:1/1}p.typed>.gh{visibility:hidden}
 .tv-dr-timer{font-size:min(19.8vw,54cqh)}
 .tv-drs.warn .tv-dr-timer{font-size:min(21.9vw,58cqh)}
 .tv-drs.crit .tv-dr-timer,.tv-drs.exp .tv-dr-timer{font-size:min(24.5vw,62cqh)}
-/* Draft: the seat row goes down into the band kept for THE CUBE's bubble (the bubble floats over it when it speaks) */
-.tv-draft>.tv-main{grid-row:2/4}.tv-draft>.tv-narr{grid-row:3}.tv-draft>.tv-ticker{grid-row:4}
 /* voice meter in the narrator bubble (recordings only, 09/12): who/what is being announced */
 .tv-narr p.tv-narr-cap{display:flex;align-items:center;gap:1vw;font-family:ui-monospace,Menlo,monospace;font-size:1.5vw;letter-spacing:.14em;color:#FFE1E1}
 .tv-vu{display:inline-flex;align-items:center;gap:.22vw;height:1.8vw}
@@ -522,3 +520,7 @@ p.typed{display:grid}p.typed>span{grid-area:1/1}p.typed>.gh{visibility:hidden}
 .tv-vu.on i:nth-child(5){animation-delay:-.1s}.tv-vu.on i:nth-child(6){animation-delay:-.6s}.tv-vu.on i:nth-child(7){animation-delay:-.35s}
 @keyframes tvvu{0%,100%{height:25%}50%{height:100%}}
 @media (prefers-reduced-motion:reduce){.tv-vu.on i{animation:none;height:70%}}
+/* THE CUBE's bubble floats on every screen (09/12). The generic `.tv>*:not(...)` rule (position:relative) is more
+   specific than `.tv-narr`, so on some screens the bubble fell back into the grid as an old side strip and kept a
+   band of the screen empty. This selector wins over it; the bubble never takes layout space. */
+.tv>.tv-narr:not(.bgl):not(.tv-banner):not(.tv-link){position:absolute;z-index:6}
