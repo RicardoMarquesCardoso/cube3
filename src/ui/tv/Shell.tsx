@@ -41,12 +41,14 @@ export interface TvShellProps {
   s: EventState; now: number; link: net.LinkState; lives: net.EventLives; lines: Line[];
   narr: NarratorView | null; moment: { cur: Shown | null; t: number }; banner: { text: string; until: number } | null;
   voice: boolean; onVoice: () => void;
+  /** effects low (volume and intensity of the sound effects; never the voice): the switch is shown when `onSfx` is given */
+  sfxLow?: boolean; onSfx?: () => void;
 }
 /** Before play the strip only repeats the protocol log (owner, 09/12: useless there): hidden, its space goes to the screen. */
 const PRE_PLAY: Partial<Record<EventState['phase'], true>> = { lobby: true, vote: true, seating: true, draft: true, deckbuilding: true };
 /** A linked TV: header, the screen of the current phase, THE CUBE's strip and the commentary ticker. Pure: everything
  *  comes in by props (the preview page renders it with sample states). */
-export function TvShell({ s, now, link, lives, lines, narr, moment, banner, voice, onVoice }: TvShellProps) {
+export function TvShell({ s, now, link, lives, lines, narr, moment, banner, voice, onVoice, sfxLow, onSfx }: TvShellProps) {
   const f = s.format ?? 'champions';
   return (
     <div className={`tv tv-${s.phase} ${narr?.speaking ? 'talk' : ''}`}>
@@ -57,6 +59,7 @@ export function TvShell({ s, now, link, lives, lines, narr, moment, banner, voic
         <div className={`tv-pill ${link}`}>{PHASE[s.phase] ?? s.phase}</div>
         <div className="tv-clock">{new Date(now).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</div>
         <button className="tv-sound off" onClick={onVoice} aria-pressed={voice}>VOICE {voice ? 'ON' : 'OFF'}</button>
+        {onSfx && <button className="tv-sound off" onClick={onSfx} aria-pressed={!!sfxLow}>FX LOW {sfxLow ? 'ON' : 'OFF'}</button>}
       </header>
       <main className="tv-main">
         {s.phase === 'lobby' && <TvLobby s={s} url={appUrl()} />}

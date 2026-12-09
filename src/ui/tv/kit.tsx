@@ -105,7 +105,7 @@ export function TvSpot({ m, live, now, label, stakes }: { m: Match | KoMatch; li
       <div className="tv-spot-head"><span>SPOTLIGHT · {label ?? ('table' in m ? `TABLE ${m.table}` : '')}{edge ? ' · ON THE EDGE' : ''}</span><span>{running && <i className="tv-dot" />}{st}</span></div>
       <div className="tv-spot-who">
         <div className="tv-spot-p"><Face id={m.a} size={150} lit life={life[0]} /><div><b>{nameOf(m.a)}</b><span className="tv-pips">{[0, 1].map((i) => <i key={i} className={i < wa ? 'on' : ''} />)}</span></div></div>
-        <div className="tv-mid"><b>{mid}</b><small>{m.score ? 'FINAL' : 'GAMES'}</small></div>
+        <div className="tv-mid"><b key={mid} className="tv-pop">{mid}</b><small>{m.score ? 'FINAL' : 'GAMES'}</small></div>
         <div className="tv-spot-p r"><Face id={m.b} size={150} lit life={life[1]} /><div><b>{nameOf(m.b)}</b><span className="tv-pips">{[0, 1].map((i) => <i key={i} className={i < wb ? 'on' : ''} />)}</span></div></div>
       </div>
       {(
@@ -147,7 +147,7 @@ export function TvMini({ m, live, now }: { m: Match; live?: net.EventLives[strin
       <div className="tv-mini-head"><span>TABLE {m.table}</span><span>{running && <i className="tv-dot" />}{st}</span></div>
       <div className="tv-mini-row">
         <Face id={m.a} size={64} lit={wA} dim={!wA} life={life ? life[0] : undefined} />
-        {life ? <><em className={lvl(life[0])}>{life[0]}</em><small>{wa}–{wb}</small><em className={lvl(life[1])}>{life[1]}</em></> : <b>{m.score ? `${m.score.a}–${m.score.b}` : 'VS'}</b>}
+        {life ? <><em className={lvl(life[0])}>{life[0]}</em><small key={`${wa}-${wb}`} className="tv-pop">{wa}–{wb}</small><em className={lvl(life[1])}>{life[1]}</em></> : <b key={m.score ? `${m.score.a}-${m.score.b}` : 'vs'} className="tv-pop">{m.score ? `${m.score.a}–${m.score.b}` : 'VS'}</b>}
         <Face id={m.b} size={64} lit={wB} dim={!wB} life={life ? life[1] : undefined} />
       </div>
       {life && <div className="tv-mini-bars"><div className="tv-sd"><LifeBar life={life[0]} /></div><div className="tv-sd r"><LifeBar life={life[1]} /></div></div>}

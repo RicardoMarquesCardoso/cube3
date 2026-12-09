@@ -4,10 +4,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as net from '../client/net';
 import { advance, EventState } from '../shared/engine';
-import { tone } from './Fx';
 import { commentary, Line } from '../shared/commentary';
 import { useNarrator } from './Narrator';
 import { useMoments } from './Moments';
+import { useSfx } from './useSfx';
+import * as sfx from './sfx';
 import { TvLink, TvShell } from './tv/Shell';
 
 const ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -31,13 +32,14 @@ export function Central() {
   // so the first interaction anywhere on the TV page unlocks it
   const sound = true;
   const [, tick] = useState(0);
-  const played = useRef(0), announced = useRef(0);
+  const announced = useRef(0);
   const [banner, setBanner] = useState<{ text: string; until: number } | null>(null);
   const [voice, setVoice] = useState(true);
+  const [fxLow, setFxLow] = useState(sfx.isLow); // effects low (volume and intensity only; the voice is not affected)
   const shown = useRef<EventState | null>(null); // the last state shown (kept while a closing line is said)
   useEffect(() => {
     const unlock = () => {
-      tone(440, 0.01, 'sine');
+      sfx.unlock();
       for (const e of ['pointerdown', 'keydown'] as const) window.removeEventListener(e, unlock);
     };
     for (const e of ['pointerdown', 'keydown'] as const) window.addEventListener(e, unlock);
@@ -71,20 +73,20 @@ export function Central() {
   }, [linked, code]);
   const wantLives = !!snap && (snap.state.phase === 'league' || snap.state.phase === 'ko');
   useEffect(() => { if (!wantLives || !linked) return; return net.watchEventLives(linked, setLives); }, [wantLives, linked]);
-  // sound and announcements
+  // announcements (the server's `fx` beeps are not played on the TV any more: useSfx has its own effects)
   useEffect(() => {
     const s = snap?.state; if (!s) return;
-    if (!played.current) played.current = s.fx.length ? s.fx[s.fx.length - 1].id : 0;
-    for (const f of s.fx) if (f.id > played.current) { if (sound) tone(f.f, f.d, f.type); played.current = f.id; }
     if (s.announce && s.announce.seq !== announced.current) {
       announced.current = s.announce.seq;
       if (s.announce.until > net.now()) setBanner({ text: s.announce.text, until: Math.max(s.announce.until, net.now() + 3500) });
     }
-  }, [snap, sound]);
+  }, [snap]);
   // the voice: THE CUBE plays the owner's recordings at the moments of the event (while VOICE is ON)
   const { view: narr, hold } = useNarrator(snap?.state ?? null, net.now(), sound && voice);
   // big moments when a match is decided: the player in large, with their own phrase
   const moment = useMoments(snap?.state ?? null, net.now());
+  // sound effects: synthesised, quiet, and out of the voice's way (they wait or drop while THE CURATOR speaks)
+  useSfx(snap?.state ?? null, net.now(), !!narr?.speaking && sound && voice, fxLow);
 
   const now = net.now();
   const live = snap ? advance(snap.state, now) : null;
@@ -93,5 +95,5 @@ export function Central() {
   const keep = !!hold && live.phase !== hold.phase && shown.current?.phase === hold.phase;
   const s = keep ? shown.current! : live;
   if (!keep) shown.current = live;
-  return <TvShell s={s} now={now} link={link} lives={lives} lines={lines} narr={narr} moment={moment} banner={banner} voice={voice} onVoice={() => setVoice((x) => !x)} />;
+  return <TvShell s={s} now={now} link={link} lives={lives} lines={lines} narr={narr} moment={moment} banner={banner} voice={voice} onVoice={() => setVoice((x) => !x)} sfxLow={fxLow} onSfx={() => setFxLow((x) => !x)} />;
 }
