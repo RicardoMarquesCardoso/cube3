@@ -618,6 +618,16 @@ p.typed{display:grid}p.typed>span{grid-area:1/1}p.typed>.gh{visibility:hidden}
 .tv-kot .tv-spot-p .tv-face{width:min(6.6vw,12vh)!important;height:min(6.6vw,12vh)!important}
 .tv-kot .tv-spot-head{white-space:nowrap}
 .tv-kot-top .tv-fd{grid-template-columns:4vw 4.6vw minmax(0,1fr)}
+/* Groups (09/12): knockout layout; the two/three group tables and the round's mini cards (same cards as the league) */
+.tv-grp{min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 30vw;gap:1.4vw}
+.tv-grp-tables{min-height:0;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:1.2vw;align-items:start}
+.tv-grp-tables .tv-std{padding:.8vw 1.1vw}
+.tv-grp .tv-std-row{grid-template-columns:2vw minmax(0,1fr) 4.6vw 3vw 3.4vw;font-size:1.1vw;padding:.3vw .2vw}
+.tv-grp .tv-std-row .nm{font-size:1.35vw;white-space:nowrap;overflow:hidden}
+.tv-grp .tv-std-row .nm .tv-face{width:min(2vw,3.8vh)!important;height:min(2vw,3.8vh)!important;flex:none}
+.tv-grp .tv-std-row b{font-size:1.6vw}.tv-grp .tv-std-row.cut{border-bottom-color:var(--a)}
+.tv-grp-now{min-height:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.8vw;align-content:start}
+.tv-grp{grid-template-columns:minmax(0,1fr) 34vw}
 </style>
 </head>
 <body>
@@ -625,7 +635,7 @@ p.typed{display:grid}p.typed>span{grid-area:1/1}p.typed>.gh{visibility:hidden}
 <script src="x3-lagrifa.js"></script>
 <script src="x3-marcelo.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js" crossorigin="anonymous"></script>
-<script src="app.js?v=35f95c8a14"></script>
+<script src="app.js?v=9c3e282dbf"></script>
 <script src="x3-avatars.js"></script>
 <script src="x3-quotes.js"></script>
 </body>

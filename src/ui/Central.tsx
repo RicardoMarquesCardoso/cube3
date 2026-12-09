@@ -412,6 +412,35 @@ function TvLeague({ s, now, lives }: { s: EventState; now: number; lives: net.Ev
   const others = cur.filter((m) => m !== sp);
   const edge = (m: Match) => { const l = lives[m.id], n = (m.games?.length ?? 0) + 1; return m.status === 'in_progress' && !!l && l.game === n && Math.min(l.life[0], l.life[1]) <= EDGE; };
   const next = r < totalRounds(L) ? `NEXT: ROUND ${r + 1}` : groups ? 'NEXT: SEMIFINALS' : cut > 1 ? `NEXT: TOP ${cut}` : 'LAST ROUND';
+  const groupStd = groups ? groupTables(L.groups!, L.matches, nameOf).map((g, gi) => (
+            <div key={gi} className="tv-std">
+              <div className="tv-std-row head"><span>{GROUP_NAMES[gi]}</span><span>GROUP {GROUP_NAMES[gi]}</span><span>W-D-L</span><span>PTS</span><span>GD</span></div>
+              {g.map((x, i) => (
+                <div key={x.id} className={`tv-std-row ${i < 2 ? 'top' : ''} ${i === (L.groups!.length === 3 ? 0 : 1) ? 'cut' : ''}`}>
+                  <span>{x.rank}{x.shared ? '=' : ''}</span><span className="nm"><Face id={x.id} size={32} lit={i < 2} />{nameOf(x.id)}</span>
+                  <span>{x.won}-{x.drawn}-{x.lost}</span><b>{x.points}</b><span>{x.gameDiff > 0 ? `+${x.gameDiff}` : x.gameDiff}</span>
+                </div>
+              ))}
+            </div>
+          )) : null;
+  // Groups (09/12): the knockout layout — spotlight + live feed on top; the group tables and the round's tables
+  // (the league's mini cards) underneath, using the whole height
+  if (groups) {
+    const gi = (m: Match) => L.groups!.findIndex((g) => g.includes(m.a));
+    return (
+      <div className="tv-kot grp">
+        <div className="tv-kot-top">
+          {sp && <TvSpot m={sp} live={lives[sp.id]} now={now} label={`GROUP ${GROUP_NAMES[gi(sp)]} · TABLE ${sp.table}`} />}
+          <TvFeed items={feed} />
+        </div>
+        <div className="tv-kot-bar"><b>GROUPS · THE TOP TWO CROSS IN THE SEMIS</b><span>{sit.length ? `BYE // ${sit.map(nameOf).join(' · ')} · ` : ''}ROUND {r}/{totalRounds(L)} · {next}</span></div>
+        <div className="tv-grp">
+          <div className="tv-grp-tables">{groupStd}</div>
+          <div className="tv-grp-now">{cur.map((m) => <TvMini key={m.id} m={m} live={lives[m.id]} now={now} />)}</div>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="tv-tour">
       <div className="tv-roundbar">
@@ -428,17 +457,7 @@ function TvLeague({ s, now, lives }: { s: EventState; now: number; lives: net.Ev
           {others.length > 0 && <div className="tv-minis" style={{ gridTemplateColumns: `repeat(${Math.min(4, others.length)}, minmax(0, 1fr))` }}>{others.map((m) => <TvMini key={m.id} m={m} live={lives[m.id]} now={now} />)}</div>}
         </section>
         <section className="tv-tour-right">
-          {groups ? groupTables(L.groups!, L.matches, nameOf).map((g, gi) => (
-            <div key={gi} className="tv-std">
-              <div className="tv-std-row head"><span>{GROUP_NAMES[gi]}</span><span>GROUP {GROUP_NAMES[gi]}</span><span>W-D-L</span><span>PTS</span><span>GD</span></div>
-              {g.map((x, i) => (
-                <div key={x.id} className={`tv-std-row ${i < 2 ? 'top' : ''} ${i === (L.groups!.length === 3 ? 0 : 1) ? 'cut' : ''}`}>
-                  <span>{x.rank}{x.shared ? '=' : ''}</span><span className="nm"><Face id={x.id} size={32} lit={i < 2} />{nameOf(x.id)}</span>
-                  <span>{x.won}-{x.drawn}-{x.lost}</span><b>{x.points}</b><span>{x.gameDiff > 0 ? `+${x.gameDiff}` : x.gameDiff}</span>
-                </div>
-              ))}
-            </div>
-          )) : (
+          {groups ? groupStd : (
           <div className="tv-std">
             <div className="tv-std-row head"><span>#</span><span>SUBJECT</span><span>W-D-L</span><span>PTS</span><span>{swiss ? 'BH' : 'ADV'}</span></div>
             {rows.map((x, i) => {
