@@ -123,7 +123,11 @@ with sync_playwright() as pw:
     act(phone, {'type': 'toSeating'})
     wait_text(tv, 'PACK 1 PASSES'); time.sleep(3); narr('seating'); tv.screenshot(path=f'{SHOTS}/tv-04-seating.png'); tv.set_viewport_size({'width': 1896, 'height': 870}); time.sleep(.6); tv.screenshot(path=f'{SHOTS}/tv-04-seating-short.png'); tv.set_viewport_size({'width': 1920, 'height': 1080})
     act(phone, {'type': 'beginDraft'})
-    time.sleep(2.5); act(phone, {'type': 'confirmPick'}) if not state(phone)['draft']['confirmed'].get('gui') else None
+    # with a TV linked the pick timer starts only after THE CUBE's draft intro (~22 s): confirm once it has started
+    for _ in range(80):
+        time.sleep(0.5)
+        if state(phone)['draft']['confirmed'].get('gui'): break
+        if post(phone, {'op': 'act', 'action': {'type': 'confirmPick'}}).get('ok'): break
     wait_text(tv, 'PACK 1/3'); time.sleep(1)
     for _ in range(220):   # the recorded opening (~21 s), the draft intro (~18 s), then the first pass
         if 'to the left' in (narr('draft') or ''): break
@@ -133,12 +137,12 @@ with sync_playwright() as pw:
     tv.evaluate("document.querySelector('.tv-drs').classList.replace('calm','crit')"); tv.screenshot(path=f'{SHOTS}/tv-05-draft-short-crit.png'); tv.set_viewport_size({'width': 1920, 'height': 1080})
     assert any('to the left' in h for h in heard), heard
     act(phone, {'type': 'hostSkipDraft', 'scope': 'draft'})
-    wait_text(tv, 'DECKBUILDING · NO TIME LIMIT'); time.sleep(4); narr('deck'); tv.screenshot(path=f'{SHOTS}/tv-06-deckbuilding.png')
+    wait_text(tv, 'DECKBUILDING · NO TIME LIMIT', 30000); time.sleep(4); narr('deck'); tv.screenshot(path=f'{SHOTS}/tv-06-deckbuilding.png')
     act(phone, {'type': 'deckReady', 'ready': True})
 
     # league: play the operator's table live, with life totals, while bots finish theirs
     time.sleep(1); s = state(phone)
-    if s['phase'] == 'league': wait_text(tv, 'ROUND 1/', 10000)
+    if s['phase'] == 'league': wait_text(tv, 'ROUND 1/', 30000)
     for _ in range(12 if s['phase'] == 'league' else 0):   # single elimination (bots vote at random) has no league
         L = s['league']; cur = [m for m in L['matches'] if m['round'] == L['round'] + 1]
         mine = [m for m in cur if 'gui' in (m['a'], m['b'])]

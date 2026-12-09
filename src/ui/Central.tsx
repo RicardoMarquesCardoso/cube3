@@ -3,7 +3,7 @@
 // from the lobby to the champion. Sound plays here only (after one click, browsers require it).
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as net from '../client/net';
-import { advance } from '../shared/engine';
+import { advance, EventState } from '../shared/engine';
 import { tone } from './Fx';
 import { commentary, Line } from '../shared/commentary';
 import { useNarrator } from './Narrator';
@@ -34,6 +34,7 @@ export function Central() {
   const played = useRef(0), announced = useRef(0);
   const [banner, setBanner] = useState<{ text: string; until: number } | null>(null);
   const [voice, setVoice] = useState(true);
+  const shown = useRef<EventState | null>(null); // the last state shown (kept while a closing line is said)
   useEffect(() => {
     const unlock = () => {
       tone(440, 0.01, 'sine');
@@ -81,14 +82,16 @@ export function Central() {
     }
   }, [snap, sound]);
   // the voice: THE CUBE plays the owner's recordings at the moments of the event (while VOICE is ON)
-  const { view: narr, holdLobby } = useNarrator(snap?.state ?? null, net.now(), sound && voice);
+  const { view: narr, hold } = useNarrator(snap?.state ?? null, net.now(), sound && voice);
   // big moments when a match is decided: the player in large, with their own phrase
   const moment = useMoments(snap?.state ?? null, net.now());
 
   const now = net.now();
   const live = snap ? advance(snap.state, now) : null;
   if (!live) return <TvLink code={code} />;
-  // the election opens with THE CUBE's line: the lobby stays on screen until it has been said
-  const s = holdLobby && live.phase === 'vote' ? { ...live, phase: 'lobby' as const } : live;
+  // a line that closes a screen is said over that screen: the last state shown of it stays until the words end
+  const keep = !!hold && live.phase !== hold.phase && shown.current?.phase === hold.phase;
+  const s = keep ? shown.current! : live;
+  if (!keep) shown.current = live;
   return <TvShell s={s} now={now} link={link} lives={lives} lines={lines} narr={narr} moment={moment} banner={banner} voice={voice} onVoice={() => setVoice((x) => !x)} />;
 }
