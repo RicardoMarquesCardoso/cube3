@@ -114,16 +114,16 @@
       dmg: ["*Sorriso Nervoso*"],
       low: ["Empate?"],
       heal: ["Já vais ver o que é bom para a tosse!"],
-      win: ["Classe é classe."], // P
+      win: ["Obviamente!"],
       lose: ["Que piroco!"]
     },
     LAGRIFA: {
-      pick: ["A obra-prima começa agora."], // P
+      pick: ["Emrraaakul!"],
       dmg: ["Borraste-me a tela!"], // P
       low: ["Isto é arte abstrata."], // P
-      heal: ["Um retoque e fica nova."], // P
+      heal: ["Nem queria!"],
       win: ["Assinado: Lagrifa."], // P
-      lose: ["Os génios nunca são compreendidos."] // P
+      lose: ["Que piroco de draws"]
     },
     MARCELO: {
       pick: ["Não preferiam fazer em casa?"],
