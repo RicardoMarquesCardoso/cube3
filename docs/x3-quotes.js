@@ -81,8 +81,8 @@
       pick: ["The rrrivers will rrrun rrred"],
       dmg: ["Tinhas mana para isso?"],
       low: ["Tá bem! Sou eu a jogar?"],
-      heal: ["Tipo, nem senti."], // P
-      win: ["Tipo… ganhei?"], // P
+      heal: ["Lifelink, nunca ouviste falar?"],
+      win: ["Ninguém viu nada, pois não?"],
       lose: ["Pah se for para isto não jogo mais"]
     },
     LOMBA: {
@@ -103,11 +103,11 @@
     },
     AFONSO: {
       pick: ["Já li as regras todas."], // P
-      dmg: ["Isso não está nas regras, pois não?"], // P
+      dmg: ["Bro, chill."],
       low: ["Estatisticamente, ainda dá."], // P
       heal: ["Tudo calculado."], // P
       win: ["I had to do it to em"],
-      lose: ["Vou rever as minhas escolhas."] // P
+      lose: ["It is what it is."]
     },
     MARQUES: {
       pick: ["Não arrumo que já fiz a app"],
@@ -119,10 +119,10 @@
     },
     LAGRIFA: {
       pick: ["Emrraaakul!"],
-      dmg: ["Borraste-me a tela!"], // P
+      dmg: ["Annihilator 6, isso é que era!"],
       low: ["Isto é arte abstrata."], // P
       heal: ["Nem queria!"],
-      win: ["Assinado: Lagrifa."], // P
+      win: ["Reanimates!"],
       lose: ["Que piroco de draws"]
     },
     MARCELO: {
@@ -131,7 +131,7 @@
       low: ["Ainda tenho um truque na manga."], // P
       heal: ["Magia."], // P
       win: ["O que é ‘Convoke’?"],
-      lose: ["O truque falhou."] // P
+      lose: ["Não percebo!"]
     }
   };
   // shared with the TV (big moments when a match is decided)
