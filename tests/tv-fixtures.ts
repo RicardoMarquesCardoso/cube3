@@ -245,6 +245,21 @@ export async function tvFixtures(): Promise<TvFixture[]> {
     if (s.phase === 'champion') await add(d, 'champion-de', 'End', 'Champion · double elimination', { dt: 5_000 });
   }
 
+  // ── 8 players, every table live at once, one per format (owner 09/12: how full screens look) ──
+  for (const f of ['champions', 'swiss', 'swiss_top4', 'groups', 'single_elim', 'double_elim']) {
+    const d = new Driver(8);
+    await d.toPlay(f);
+    const s = await d.st();
+    const ready = s.phase === 'league' ? s.league!.matches.filter((m) => m.round === 1) : koAll(s.ko).filter((m) => m.status === 'ready');
+    const lives: [number, number][] = [[14, 6], [3, 11], [20, 17], [9, 9]];
+    for (const [i, m] of ready.entries()) {
+      const id = 'key' in m ? (m as { key: string }).key : (m as { id: string }).id;
+      await d.must(m.a, { type: 'matchStart', id }); d.sim.wait(90_000);
+      await d.life(id, lives[i % lives.length]);
+    }
+    await add(d, `full8-${f}`, 'Full tables (8)', `${f} · 8 players, every table live`, { dt: 8 * 60_000 });
+  }
+
   // ── Cancelled ──
   {
     const d = new Driver(5);

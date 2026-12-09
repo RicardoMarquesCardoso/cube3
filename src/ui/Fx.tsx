@@ -1,8 +1,17 @@
 import { useMemo } from 'react';
 import { PHOTOS } from './photos';
+import { nameOf } from '../domain/profiles';
 
 // ───────── photos ─────────
-declare global { interface Window { X3_LAGRIFA?: string; X3_MARCELO?: string } }
+declare global { interface Window { X3_LAGRIFA?: string; X3_MARCELO?: string; X3_AVATARS?: Record<string, string[]> } }
+export type WoundSet = Partial<Record<'normal' | 'ferido' | 'muito_ferido', string>>;
+/** A player's three wound portraits (normal, wounded, badly wounded): the set the phone console uses
+ * (public/x3-avatars.js, all 9 players) or, without it, the older built-in set. */
+export function woundSetOf(id: string, builtIn?: WoundSet): WoundSet | undefined {
+  const k = (nameOf(id) || id).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+  const x = typeof window !== 'undefined' ? window.X3_AVATARS?.[k] : undefined;
+  return x && x.length >= 3 ? { normal: x[0], ferido: x[1], muito_ferido: x[2] } : builtIn;
+}
 export function photoOf(id: string | null | undefined): string | undefined {
   if (!id) return undefined;
   if (id === 'lagrifa') return window.X3_LAGRIFA;
