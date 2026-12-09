@@ -1,6 +1,6 @@
 import { EventState } from '../../shared/engine';
 import { nameOf } from '../../domain/profiles';
-import { dirLabel, pickIndex, totalPicks } from '../../domain/draft';
+import { dirLabel, pickIndex, pickStage, totalPicks, type PickStage } from '../../domain/draft';
 import { Face, down } from './kit';
 
 // Draft: the timer is the screen. It grows and turns from cyan to amber to red as the pick runs out;
@@ -13,13 +13,12 @@ export function TvDraft({ s, now }: { s: EventState; now: number }) {
   const left = moving ? 0 : waiting ? dur : d.deadline - now;
   const pending = s.seats.filter((p) => !d.confirmed[p]);
   const done = s.seats.length - pending.length;
-  const st: 'calm' | 'warn' | 'crit' | 'exp' = moving || waiting || !pending.length ? 'calm'
-    : left <= 0 ? 'exp' : left <= Math.min(10000, dur * 0.25) ? 'crit' : left <= Math.min(30000, dur * 0.5) ? 'warn' : 'calm';
+  const st: PickStage = moving || waiting || !pending.length ? 'calm' : pickStage(left, dur);
   const danger = st === 'crit' || st === 'exp';
   const who = pending.map(nameOf);
   const arrow = dirLabel(d.pos.pack).startsWith('◀') ? '◀' : '▶';
   return (
-    <div className={`tv-drs ${st}`}>
+    <div className={`tv-drs ${st}${moving ? ' mv' : ''}`}>
       {danger && <div className="tv-dr-veil" aria-hidden="true" />}
       <div className="tv-dr-mid">
         <div className="tv-kicker">PACK {d.pos.pack}/3 · PICK {d.pos.pick}/15 · PASS {dirLabel(d.pos.pack)}</div>
@@ -35,7 +34,7 @@ export function TvDraft({ s, now }: { s: EventState; now: number }) {
             return (
               <div key={p} className={`tv-dr-seat ${ok ? 'ok' : 'wait'}`}>
                 <div className="tv-dr-p"><Face id={p} size={80} lit={!ok} dim={ok && danger} /><b>{nameOf(p)}</b><small>{ok ? 'IN' : danger ? 'AWAITING' : '···'}</small></div>
-                {i < s.seats.length - 1 && <span className="tv-dr-arrow" aria-hidden="true">{arrow}</span>}
+                {i < s.seats.length - 1 && <span className="tv-dr-arrow" style={{ ['--i' as string]: i }} aria-hidden="true">{arrow}</span>}
               </div>
             );
           })}

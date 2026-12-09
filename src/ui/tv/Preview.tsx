@@ -32,7 +32,7 @@ function One({ fx }: { fx: TvFixture }) {
   const s = advance(fx.state, fx.now);
   const moment = fx.moment ? { cur: { m: fx.moment.m, started: fx.now - fx.moment.t, quotes: {} }, t: fx.moment.t } : { cur: null, t: 0 };
   return <TvShell s={s} now={fx.now} link="live" lives={fx.lives} lines={commentary(fx.state)} narr={fx.narr ?? null} moment={moment}
-    banner={fx.banner ? { text: fx.banner, until: fx.now + 5000 } : null} voice onVoice={() => {}} />;
+    banner={fx.banner ? { text: fx.banner, until: fx.now + 5000 } : null} voice onVoice={() => {}} sfxLow={false} onSfx={() => {}} />;
 }
 
 function Index() {
