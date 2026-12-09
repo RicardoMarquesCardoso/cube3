@@ -30,7 +30,7 @@ function phrase(id: string, kind: 'win' | 'lose' | 'low'): string | null {
   return list[i];
 }
 
-interface Shown { m: Moment; started: number; quotes: Record<string, string | null> }
+export interface Shown { m: Moment; started: number; quotes: Record<string, string | null> }
 
 /** Feeds the moments from the event; one at a time. `now` is the server clock. */
 export function useMoments(state: EventState | null, now: number): { cur: Shown | null; t: number } {

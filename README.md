@@ -34,7 +34,8 @@ phones ──intentions──▶ Edge Function cube3-act ──validates with sr
 | `server/handler.ts` | Request handling, identity, concurrency (platform-neutral) + in-memory store |
 | `server/edge.ts` | Supabase Edge Function entry (Deno) |
 | `src/client/net.ts` | Calls, Realtime/polling, clock offset, device token, session |
-| `src/ui/` | React screens (operator console in `Operator.tsx`) |
+| `src/ui/` | Phone screens (`Screens.tsx`, life console in `LifeCounter.tsx`, operator console in `Operator.tsx`) |
+| `src/ui/tv/` | TV screens, one file per phase, shared pieces in `kit.tsx`; `src/ui/Central.tsx` connects them to the event |
 | `src/shared/narrator.ts` | THE CUBE's voice: which recordings play at each moment, variants, player names, queue |
 | `src/shared/voice.ts` + `public/voice/` | The 100 recordings (70 originals, 20 event lines, 10 names) |
 | `public/x3-*.js` | Extra portraits and player phrases (DOM overlays) |
@@ -48,6 +49,10 @@ npm test          # engine/server tests (full events with 4, 5, 8, 10 players, c
 npm run build     # docs/ + supabase/functions/cube3-act/index.ts
 npm run dev       # local server emulating Supabase: http://localhost:8787/?api=http://localhost:8787&dev=a
 python3 tests/e2e.py   # 4 browsers play a full event through the UI (needs `npm run dev` running)
+npm run preview   # .preview/index.html: every TV screen from sample states
+npm run shots     # capture them all at 1920×1080 (--compare DIR for a pixel diff)
 ```
 
 `?dev=NAME` gives a browser tab its own device identity, to play several subjects on one computer.
+
+Working notes (architecture map, reusable components, rules): `CLAUDE.md`.

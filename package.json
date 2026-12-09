@@ -8,7 +8,9 @@
     "build": "node build.mjs",
     "test": "node scripts/test.mjs",
     "typecheck": "tsc -p tsconfig.json",
-    "dev": "node scripts/dev-server.mjs"
+    "dev": "node scripts/dev-server.mjs",
+    "preview": "node scripts/tv-preview.mjs",
+    "shots": "python3 scripts/tv-shots.py"
   },
   "dependencies": {
     "react": "19.2.8",
