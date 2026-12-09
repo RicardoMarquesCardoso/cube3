@@ -87,6 +87,11 @@ async function rest(q: string): Promise<Snapshot[] | null> {
 export async function fetchEvent(id: string): Promise<Snapshot | null> {
   const r = await rest(`id=eq.${encodeURIComponent(id)}&select=id,version,state`); return r?.[0] ?? null;
 }
+/** Finished official editions, for the profile screens (the screen filters again with isEdition). */
+export async function fetchEditions(): Promise<EventState[] | null> {
+  const r = await rest('phase=eq.champion&state->>official=eq.true&select=id,version,state&order=created_at.asc');
+  return r ? r.map((x) => x.state) : null;
+}
 export async function fetchActive(): Promise<Snapshot | null> {
   const r = await rest('active=eq.true&select=id,version,state'); return r?.[0] ?? null;
 }

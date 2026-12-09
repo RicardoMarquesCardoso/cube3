@@ -83,6 +83,7 @@ export interface EventState {
   draft: DraftState | null; deck?: DeckState | null;
   /** TV centrals linked by the operator (codes shown on the TV); read-only screens */ centrals?: string[]; league: LeagueState | null; ko: KoState | null; champion: string | null;
   log: string[]; fx: Fx[]; fxSeq: number; announce: Announce | null;
+  /** Marked by the operator: only official editions count for profiles, history and achievements. */ official?: boolean;
 }
 /** Never sent to clients: device-token hashes and sealed ballots. */
 export interface Secret { tokens: Record<string, string | null>; ballots: Record<string, Record<string, string>> }
@@ -101,12 +102,13 @@ export type Action =
   | { type: 'hostSetKo'; key: KoKey; a?: number; b?: number; winner?: string } | { type: 'hostCancel' }
   | { type: 'hostSkipDraft'; scope: 'pick' | 'pack' | 'draft' } | { type: 'hostAddBot' }
   | { type: 'deckReady'; ready: boolean } | { type: 'hostStartPlay' }
-  | { type: 'hostLinkCentral'; code: string } | { type: 'hostUnlinkCentral'; code: string };
+  | { type: 'hostLinkCentral'; code: string } | { type: 'hostUnlinkCentral'; code: string }
+  | { type: 'hostSetOfficial'; official: boolean };
 
 export const ACTION_TYPES = [
   'join', 'leave', 'tick', 'whoami', 'startVote', 'castVote', 'toFormatVote', 'toSeating', 'beginDraft', 'confirmPick', 'retract',
   'matchStart', 'matchReport', 'matchConfirm', 'matchDispute', 'nextRound', 'gameEnd', 'gameUndo',
-  'hostKick', 'hostRelease', 'hostTransfer', 'hostForceConfirm', 'hostSetMatch', 'hostSetKo', 'hostCancel', 'hostSkipDraft', 'hostAddBot', 'deckReady', 'hostStartPlay', 'hostLinkCentral', 'hostUnlinkCentral',
+  'hostKick', 'hostRelease', 'hostTransfer', 'hostForceConfirm', 'hostSetMatch', 'hostSetKo', 'hostCancel', 'hostSkipDraft', 'hostAddBot', 'deckReady', 'hostStartPlay', 'hostLinkCentral', 'hostUnlinkCentral', 'hostSetOfficial',
 ] as const;
 
 export interface Ctx { now: number; rng: () => number; actor: string | null; life?: GameLife | null }
@@ -987,6 +989,16 @@ export function apply(state: EventState, secret: Secret, action: Action, ctx: Ct
         log(s, `SUBJECT ${N2(s.players.length)} // ${nameOf(id)} \u2014 SYNTHETIC SUBJECT INJECTED`);
         beep(s, 660, 0.06);
         if (s.players.length === MIN_PLAYERS) log(s, 'MINIMUM QUORUM REACHED. OPERATOR MAY INITIATE.');
+        break;
+      }
+      case 'hostSetOfficial': {
+        host();
+        if (s.phase === 'cancelled') refuse('CANCELLED');
+        if (typeof action.official !== 'boolean') refuse('BAD_REQUEST');
+        if (!!s.official === action.official) break;
+        s.official = action.official;
+        tel.push({ type: 'official_set', data: { official: action.official } });
+        log(s, action.official ? 'EDITION MARKED OFFICIAL // IT WILL BE REMEMBERED' : 'OFFICIAL MARK REMOVED // OFF THE RECORD');
         break;
       }
       case 'hostCancel': {

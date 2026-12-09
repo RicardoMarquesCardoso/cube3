@@ -618,3 +618,14 @@ p.typed{display:grid}p.typed>span{grid-area:1/1}p.typed>.gh{visibility:hidden}
 .tv-grp .tv-std-row b{font-size:1.6vw}.tv-grp .tv-std-row.cut{border-bottom-color:var(--a)}
 .tv-grp-now{min-height:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.8vw;align-content:start}
 .tv-grp{grid-template-columns:minmax(0,1fr) 34vw}
+
+/* profiles (entry → PROFILES) */
+.prow{display:flex;align-items:center;gap:10px;min-height:46px;padding:3px 10px;background:var(--panel);border:1px solid var(--line);color:var(--ink);cursor:pointer;text-align:left;font-size:15px}
+.prow:active{border-color:var(--a)}
+.prow small{font-size:10px;color:var(--dim);letter-spacing:.06em}
+.prow.sm{min-height:44px;font-size:13px}
+.fin{width:44px;height:48px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;border:1px solid var(--line2);background:var(--panel)}
+.fin b{font-size:16px}
+.fin small{font-size:9px;color:var(--dim)}
+.fin.on{border-color:var(--a);background:color-mix(in srgb,var(--a) 16%,transparent);color:var(--a)}
+.hrow{display:flex;align-items:center;gap:8px;padding:8px 2px;border-bottom:1px solid var(--line);font-size:11px}

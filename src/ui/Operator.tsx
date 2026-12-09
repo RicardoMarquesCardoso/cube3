@@ -33,6 +33,14 @@ export function OperatorPanel({ s, me, act, busy, onClose }: { s: EventState; me
 
       <LinkCentral s={s} act={act} busy={busy} />
 
+      {s.phase !== 'cancelled' && (
+        <div className="panel col" style={{ gap: 8 }}>
+          <span className="mono label">OFFICIAL EDITION {'·'} <b className={s.official ? 'acc' : ''}>{s.official ? 'YES' : 'NO'}</b></span>
+          <Row><Sm disabled={busy} onClick={() => act({ type: 'hostSetOfficial', official: !s.official })}>{s.official ? 'Remove official mark' : 'Mark as official'}</Sm></Row>
+          <span className="mono note">Only official editions count for profiles and history. Leave test protocols unmarked. Can be changed after the champion is known.</span>
+        </div>
+      )}
+
       {s.phase === 'draft' && s.draft && (
         <div className="panel col" style={{ gap: 8 }}>
           <span className="mono label">ADVANCE THE DRAFT (TESTS)</span>

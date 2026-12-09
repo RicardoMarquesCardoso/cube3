@@ -1,24 +1,26 @@
 import { Component, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Action, EventState, Phase } from '../shared/engine';
 import { advance, hasDue, koMatch } from '../shared/engine';
-import { nameOf } from '../domain/profiles';
+import { nameOf, ROSTER } from '../domain/profiles';
 import type { KoMatch } from '../domain/knockout';
 import * as net from '../client/net';
 import { Background, Damage, tone } from './Fx';
 import { Aborted, Champion, Cancelled, Ctx, Deckbuilding, Draft, Entry, Knockout, League, Lobby, Seating, Select, Vote } from './Screens';
 import { MatchConsole, ConsoleMatch } from './LifeCounter';
 import { OperatorPanel } from './Operator';
+import { Profiles, ProfileFile } from './Profiles';
+import { history, type History } from '../shared/history';
 
-type Local = 'entry' | 'select' | 'aborted' | 'event';
-type Skin = Phase | 'entry' | 'select' | 'aborted';
-const STAGE: Record<Skin, number> = { entry: 0, select: 0, lobby: 0, vote: 1, seating: 1, draft: 2, deckbuilding: 2, league: 3, ko: 4, champion: 1, aborted: 4, cancelled: 4 };
+type Local = 'entry' | 'select' | 'aborted' | 'event' | 'profiles';
+type Skin = Phase | 'entry' | 'select' | 'aborted' | 'profiles';
+const STAGE: Record<Skin, number> = { entry: 0, select: 0, profiles: 0, lobby: 0, vote: 1, seating: 1, draft: 2, deckbuilding: 2, league: 3, ko: 4, champion: 1, aborted: 4, cancelled: 4 };
 const ACCENT: Record<Skin, [string, string]> = {
-  entry: ['#36E3FF', '#8B6CFF'], select: ['#36E3FF', '#8B6CFF'], lobby: ['#36E3FF', '#8B6CFF'], vote: ['#9B7DFF', '#36E3FF'],
+  entry: ['#36E3FF', '#8B6CFF'], select: ['#36E3FF', '#8B6CFF'], profiles: ['#36E3FF', '#8B6CFF'], lobby: ['#36E3FF', '#8B6CFF'], vote: ['#9B7DFF', '#36E3FF'],
   seating: ['#36E3FF', '#8B6CFF'], draft: ['#FFB020', '#8B6CFF'], deckbuilding: ['#4FE0A0', '#8B6CFF'], league: ['#FF2E88', '#8B6CFF'], ko: ['#FF3B30', '#8B6CFF'],
   champion: ['#F2D27A', '#FFF3C4'], aborted: ['#7D8A99', '#8B6CFF'], cancelled: ['#7D8A99', '#8B6CFF'],
 };
-const PILL: Record<Skin, string> = { entry: 'STANDBY', select: 'REGISTRY', lobby: 'LOBBY', vote: 'ELECTION', seating: 'SEATING', draft: 'DRAFT', deckbuilding: 'DECKBUILDING', league: 'LEAGUE', ko: 'ELIMINATION', champion: 'RESOLVED', aborted: 'OFFLINE', cancelled: 'OFFLINE' };
-const INTEGRITY: Record<Skin, number> = { entry: 71, select: 69, lobby: 66, vote: 61, seating: 58, draft: 49, deckbuilding: 44, league: 37, ko: 19, champion: 88, aborted: 12, cancelled: 12 };
+const PILL: Record<Skin, string> = { entry: 'STANDBY', select: 'REGISTRY', profiles: 'PROFILES', lobby: 'LOBBY', vote: 'ELECTION', seating: 'SEATING', draft: 'DRAFT', deckbuilding: 'DECKBUILDING', league: 'LEAGUE', ko: 'ELIMINATION', champion: 'RESOLVED', aborted: 'OFFLINE', cancelled: 'OFFLINE' };
+const INTEGRITY: Record<Skin, number> = { entry: 71, select: 69, profiles: 70, lobby: 66, vote: 61, seating: 58, draft: 49, deckbuilding: 44, league: 37, ko: 19, champion: 88, aborted: 12, cancelled: 12 };
 const DUR = ['18s', '15s', '12s', '10s', '8s'];
 
 const ERR: Record<string, string> = {
@@ -70,6 +72,16 @@ export function App() {
   const [toast, setToast] = useState<{ text: string; until: number } | null>(null);
   const [selErr, setSelErr] = useState<string | null>(null);
   const [canWatch, setCanWatch] = useState(false);
+  const [hist, setHist] = useState<History | null>(null);
+  const [histErr, setHistErr] = useState(false);
+  const [file, setFile] = useState<string | null>(null);
+  const loadHistory = useCallback(async () => {
+    setHistErr(false);
+    const st = await net.fetchEditions();
+    if (st) setHist(history(st, ROSTER.map((p) => p.id))); else setHistErr(true);
+  }, []);
+  useEffect(() => { document.querySelector('main.scr')?.scrollTo(0, 0); }, [file, screen]);
+  const openProfiles = () => { setFile(null); setScreen('profiles'); say('ARCHIVE OPENED. SUBJECT FILES LOADED.'); void loadHistory(); };
   const [myVote, setMyVote] = useState<string | null>(null);
   const [sound, setSound] = useState(true);
   const [link, setLink] = useState<net.LinkState>('polling');
@@ -273,7 +285,9 @@ export function App() {
       <main className={`scr lay ${stage >= 4 ? 'desync' : ''}`}>
         {screen === 'entry' && <Entry resume={resume ? (resume.player ? nameOf(resume.player) : 'spectator') : null}
           onEnter={async () => { tone(440, 0.2, 'sine'); if (resume && (await reconnect())) return; setScreen('select'); say('SUBJECT REGISTRY LOADED. SELECT YOUR IDENTITY.'); }}
-          onAbort={() => { setScreen('aborted'); say('CONNECTION TERMINATED BY SUBJECT.'); }} />}
+          onAbort={() => { setScreen('aborted'); say('CONNECTION TERMINATED BY SUBJECT.'); }} onProfiles={openProfiles} />}
+        {screen === 'profiles' && !file && <Profiles h={hist} error={histErr} onRetry={() => void loadHistory()} onOpen={(id) => { setFile(id); if (sound) tone(640, 0.05); }} onBack={() => setScreen('entry')} />}
+        {screen === 'profiles' && file && <ProfileFile key={file} id={file} h={hist} onOpen={(id) => setFile(id)} onBack={() => setFile(null)} />}
         {screen === 'aborted' && <Aborted onReconnect={() => { setScreen('entry'); say('RECONNECTING TO CUBE...'); }} />}
         {screen === 'select' && <Select sel={sel} onSel={(id) => { setSel(id); if (sound) tone(640, 0.05); }} active={active} busy={busy} error={selErr}
           onLock={() => sel && void join(sel)} onWatch={canWatch || (active && active.phase !== 'lobby') ? () => void watchActive() : null} />}

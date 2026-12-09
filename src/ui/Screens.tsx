@@ -35,7 +35,7 @@ export function Avatar({ id, on, size, className = '' }: { id: string | null | u
 }
 
 // ───────── entry, abort, select ─────────
-export function Entry({ onEnter, onAbort, resume }: { onEnter: () => void; onAbort: () => void; resume: string | null }) {
+export function Entry({ onEnter, onAbort, onProfiles, resume }: { onEnter: () => void; onAbort: () => void; onProfiles: () => void; resume: string | null }) {
   return (
     <div className="col center fillv" style={{ gap: 18 }}>
       <HeroCube />
@@ -44,7 +44,10 @@ export function Entry({ onEnter, onAbort, resume }: { onEnter: () => void; onAbo
       <p className="mono" style={{ margin: 0, fontSize: 13, color: 'var(--mute)', letterSpacing: '.08em' }}>ARE YOU SURE YOU WANT TO PROCEED?<span className="blink acc">_</span></p>
       <div className="col" style={{ width: '100%', gap: 10 }}>
         <button className="btn solid" style={{ height: 56, fontSize: 16 }} onClick={onEnter}>{resume ? `Reconnect as ${resume}` : 'Enter the Cube'}</button>
-        <button className="btn ghost" onClick={onAbort}>Abort</button>
+        <div className="grid2">
+          <button className="btn" onClick={onProfiles}>Profiles</button>
+          <button className="btn ghost" onClick={onAbort}>Abort</button>
+        </div>
       </div>
     </div>
   );
@@ -658,6 +661,7 @@ export function Champion({ s, onNew }: { s: EventState; onNew: () => void }) {
         const lost = [...Object.values(s.ko?.em ?? {}), s.ko?.final].filter((m) => m && m.status === 'completed' && (m.a === s.champion || m.b === s.champion) && m.winner !== s.champion).length;
         return <div className="mono" style={{ fontSize: 12, color: '#C9D2DC' }}>{`DOUBLE ELIMINATION // ${lost ? 'CAME BACK FROM ONE LOSS' : 'NEVER LOST A MATCH'}`}</div>;
       })()}
+      <div className="mono" style={{ fontSize: 10, letterSpacing: '.14em', color: s.official ? 'var(--a)' : 'var(--dim)' }}>{s.official ? 'OFFICIAL EDITION // ADDED TO THE PROFILES' : 'NOT AN OFFICIAL EDITION // THE OPERATOR CAN MARK IT IN OPS'}</div>
       <button className="btn" style={{ alignSelf: 'stretch', marginTop: 8 }} onClick={onNew}>New protocol</button>
     </div>
   );

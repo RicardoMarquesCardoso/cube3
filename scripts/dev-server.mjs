@@ -32,9 +32,10 @@ createServer(async (req, res) => {
   }
   if (url.pathname === '/events') {
     const rows = [...store.rows.values()].filter((r) => {
-      const id = url.searchParams.get('id'), act = url.searchParams.get('active');
+      const id = url.searchParams.get('id'), act = url.searchParams.get('active'), ph = url.searchParams.get('phase');
       if (id) return r.id === id.replace(/^eq\./, '');
       if (act) return r.active === (act === 'eq.true');
+      if (ph) return r.state.phase === ph.replace(/^eq\./, '') && (url.searchParams.get('state->>official') !== 'eq.true' || r.state.official === true);
       return true;
     }).map((r) => ({ id: r.id, version: r.version, state: r.state }));
     res.writeHead(200, { ...cors, 'Content-Type': 'application/json' }); return res.end(JSON.stringify(rows));
