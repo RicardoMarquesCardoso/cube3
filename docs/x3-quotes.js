@@ -87,26 +87,26 @@
     },
     LOMBA: {
       pick: ["Fazer esse, já venho!"],
-      dmg: ["Espera, pausa, já venho!"], // P
-      low: ["Vou só ali e volto já."], // P
+      dmg: ["Cortesia do Salazar!"],
+      low: ["Alguém que faça um risco..."],
       heal: ["Verde como a erva"],
-      win: ["Ganhei. Agora vou mesmo ali."], // P
+      win: ["Anda cá ao pai!"],
       lose: ["Decisão minha! Não há cá choros!"]
     },
     MIGUEL: {
       pick: ["Chama-me Robalo, é mais gamer!"],
       dmg: ["Come on Cuh!"],
       low: ["Meat is not on the menu."],
-      heal: ["Ressuscitei."], // P
-      win: ["Está consumado."], // P
-      lose: ["Perdoai-lhes, que não sabem o que jogam."] // P
+      heal: ["Modo Bróculos Ativado!"],
+      win: ["White MJ and it aint Jackson!"],
+      lose: ["That's some cheeeeese!"]
     },
     AFONSO: {
       pick: ["Já li as regras todas."], // P
       dmg: ["Isso não está nas regras, pois não?"], // P
       low: ["Estatisticamente, ainda dá."], // P
       heal: ["Tudo calculado."], // P
-      win: ["Como previsto."], // P
+      win: ["I had to do it to em"],
       lose: ["Vou rever as minhas escolhas."] // P
     },
     MARQUES: {
@@ -141,7 +141,9 @@
   const RM = matchMedia("(prefers-reduced-motion: reduce)");
   const nk = s => (s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toUpperCase();
   const bags = new Map();
-  function draw(key, kind) {
+  // every phrase on the phone is shown between “ ” (the TV adds the same marks itself)
+  const draw = (key, kind) => { const q = drawRaw(key, kind); return q ? "\u201C" + q + "\u201D" : q; };
+  function drawRaw(key, kind) {
     const list = Q[key] && Q[key][kind];
     if (!list || !list.length) return null;
     if (list.length === 1) return list[0];
