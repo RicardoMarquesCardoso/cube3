@@ -7,7 +7,6 @@
   // Per player: pick (identity screen); in the life counter: dmg (one hit of 3+ damage; dmgMin overrides),
   // low (drops below 10 or below 5), heal (gains life), win / lose (a life total reaches 0:
   // that player "loses", the opponent "wins"; the counter still decides nothing).
-  // Lines marked // P are placeholders written by Claude, to be replaced.
   const CAMEL_FACTS = [
         "Um camelo pode beber até 100 litros de água em poucos minutos.",
         "Um camelo armazena gordura, e não água, nas bossas.",
@@ -102,10 +101,10 @@
       lose: ["That's some cheeeeese!"]
     },
     AFONSO: {
-      pick: ["Já li as regras todas."], // P
+      pick: ["Let him cook."],
       dmg: ["Bro, chill."],
-      low: ["Estatisticamente, ainda dá."], // P
-      heal: ["Tudo calculado."], // P
+      low: ["It's over… or is it?"],
+      heal: ["Never in doubt."],
       win: ["I had to do it to em"],
       lose: ["It is what it is."]
     },
@@ -120,16 +119,16 @@
     LAGRIFA: {
       pick: ["Emrraaakul!"],
       dmg: ["Annihilator 6, isso é que era!"],
-      low: ["Isto é arte abstrata."], // P
+      low: ["Falta um turno para o Emrakul!"],
       heal: ["Nem queria!"],
       win: ["Reanimates!"],
       lose: ["Que piroco de draws"]
     },
     MARCELO: {
       pick: ["Não preferiam fazer em casa?"],
-      dmg: ["Isso não era suposto acontecer."], // P
-      low: ["Ainda tenho um truque na manga."], // P
-      heal: ["Magia."], // P
+      dmg: ["Isso pode-se fazer?"],
+      low: ["Alguém me explica o que está a acontecer?"],
+      heal: ["Ah, então era assim que se fazia!"],
       win: ["O que é ‘Convoke’?"],
       lose: ["Não percebo!"]
     }
