@@ -1,0 +1,101 @@
+number,category,filename,text
+001,01 System,system_online,System online. All contestants are being monitored.
+002,01 System,all_players_ready,Excellent. All specimens are accounted for. We may proceed.
+003,01 System,tournament_start,Very well. Let us begin. I do hope you have something worth observing.
+004,01 System,tournament_welcome,"Welcome, contestants. Your participation has been anticipated."
+005,01 System,tournament_purpose,You have been selected for a very simple purpose. To determine which of you deserves to remain.
+006,02 Draft Intro,draft_format,Today's selection protocol has been determined. I hope you find it suitable.
+007,02 Draft Intro,draft_rules,"The rules are straightforward. Understanding them, however, is apparently optional for some of you."
+008,02 Draft Intro,draft_start,Your first selection is approaching. Choose carefully. Or don't. The results should be equally entertaining.
+009,03 Pack Passing,pass_left_01,"Decisions have been made. Some better than others, I imagine. Pass your packs to the left. Prepare for your next selection."
+010,03 Pack Passing,pass_right_01,"Decisions have been made. Some better than others, I imagine. Pass your packs to the right. Prepare for your next selection."
+011,03 Pack Passing,pass_left_02,I do hope you have learned something from that experience. Pass your packs to the left. Get ready to choose.
+012,03 Pack Passing,pass_right_02,I do hope you have learned something from that experience. Pass your packs to the right. Get ready to choose.
+013,03 Pack Passing,pass_left_03,Another round of questionable judgment completed. Pass your packs to the left. Your next selection begins shortly.
+014,03 Pack Passing,pass_right_03,Another round of questionable judgment completed. Pass your packs to the right. Your next selection begins shortly.
+015,03 Pack Passing,pass_left_04,"Fascinating. So many decisions, so little confidence. Pass your packs to the left. Prepare yourselves."
+016,03 Pack Passing,pass_right_04,"Fascinating. So many decisions, so little confidence. Pass your packs to the right. Prepare yourselves."
+017,04 Timeout,timeout_01,Time expired. An automatic selection has been made on your behalf.
+018,04 Timeout,timeout_02,Your hesitation has forced me to make a decision for you. How unfortunate.
+019,04 Timeout,timeout_03,Selection timeout. I have taken the liberty of choosing for you.
+020,05 Draft Events,all_selections_complete_01,"All selections registered. Progress, at last."
+021,05 Draft Events,all_selections_complete_02,Excellent. The group has managed to reach a decision.
+022,05 Draft Events,all_selections_complete_03,A complete round without intervention. How refreshing.
+023,05 Draft Events,group_slow_01,I was under the impression that this group had some experience with decision-making.
+024,05 Draft Events,group_slow_02,"Is everyone thinking, or has the entire group stopped functioning?"
+025,05 Draft Events,group_slow_03,Time is passing. Unlike your ability to make decisions.
+026,05 Draft Events,group_slow_04,"I must say, collective hesitation is quite an achievement."
+027,05 Draft Events,group_slow_05,"At this rate, we may finish the draft sometime next year."
+028,05 Draft Events,pack_complete_01,Pack circulation complete. Let us continue.
+029,05 Draft Events,pack_complete_02,That concludes this selection cycle.
+030,05 Draft Events,pack_complete_03,One collection of decisions completed. Several more to go.
+031,05 Draft Events,new_round_01,A new round begins. Let us see if your collective judgment improves.
+032,05 Draft Events,new_round_02,Fresh opportunities. Familiar weaknesses.
+033,05 Draft Events,new_round_03,Another round. Surely you cannot disappoint me every time.
+034,06 Deckbuilding,draft_complete,Draft complete. Your decisions have been recorded. Your excuses will not be required.
+035,06 Deckbuilding,deckbuilding_available,The selection process is complete. You now have everything you need to build your decks. Whether you know what to do with it is another matter.
+036,06 Deckbuilding,decks_locked,"Decks locked. Your fate is now in your own hands. A concerning development, I must say."
+037,07 Matches,matches_assigned_01,Your opponents have been assigned. Try to make this interesting.
+038,07 Matches,matches_assigned_02,The next set of evaluations is ready. Face your assigned opponents.
+039,07 Matches,matches_assigned_03,Let us see how your carefully assembled strategies perform under pressure.
+040,07 Matches,match_start_01,The next evaluation begins now.
+041,07 Matches,match_start_02,Proceed to your matches. Try to demonstrate some competence.
+042,07 Matches,match_start_03,Let the games begin. I have been looking forward to this.
+043,07 Matches,result_01,Results registered. The data is becoming rather revealing.
+044,07 Matches,result_02,Another set of outcomes. Some more predictable than others.
+045,07 Matches,result_03,Interesting results. I shall update my assessment.
+046,07 Matches,round_complete_01,Another round completed. The field is becoming more manageable.
+047,07 Matches,round_complete_02,Progress continues. The less capable are beginning to distinguish themselves.
+048,07 Matches,round_complete_03,The evaluation proceeds. Some of you are making this considerably easier than expected.
+049,08 Eliminations,elimination_01,One contestant has failed to meet the required standard. A predictable outcome.
+050,08 Eliminations,elimination_02,Another participant has reached the end of their usefulness.
+051,08 Eliminations,elimination_03,Elimination confirmed. Thank you for providing valuable data.
+052,08 Eliminations,elimination_04,Your contribution to this experiment has concluded. You may consider yourself... processed.
+053,08 Eliminations,elimination_05,One less competitor. The quality of the remaining field has improved.
+054,08 Eliminations,few_remaining_01,Fascinating. The remaining contestants are beginning to justify their presence.
+055,08 Eliminations,few_remaining_02,We are finally approaching an acceptable level of competition.
+056,08 Eliminations,few_remaining_03,The weaker specimens have been filtered out. How efficient.
+057,09 Semifinals,semifinal_01,"Against my initial assessment, you have made it this far."
+058,09 Semifinals,semifinal_02,"Four remain. I must admit, the experiment has become more interesting."
+059,09 Semifinals,semifinal_03,You are no longer merely participants. You are candidates worthy of further observation.
+060,10 Final,final_01,Two contestants remain. Let us identify the superior specimen.
+061,10 Final,final_02,One final evaluation. I trust neither of you intends to disappoint me.
+062,10 Final,final_03,Everything has led to this moment. Do try to make it worthwhile.
+063,10 Final,final_04,The final two. A rather interesting outcome for such an unimpressive species.
+064,11 Winner,winner_01,Evaluation complete. One contestant has demonstrated sufficient superiority.
+065,11 Winner,winner_02,"We have a winner. Against all expectations, you have proven competent."
+066,11 Winner,winner_03,Congratulations. You have earned the right to be considered... less inadequate.
+067,11 Winner,winner_04,Victory confirmed. Enjoy it while it lasts. Nothing is permanent.
+068,11 Winner,tournament_end_01,Tournament concluded. All results have been recorded.
+069,11 Winner,tournament_end_02,Thank you for your participation. Your performance has been most informative.
+070,11 Winner,tournament_end_03,Experiment concluded. I look forward to evaluating you again.
+071,03 Voting,vote_runoff_01,Your preferences are evenly divided. Try again. With conviction this time.
+072,03 Voting,cube_decides_01,"Democracy has failed. Fortunately, I have not. The Cube will decide."
+073,03 Voting,vote_done_01,The majority has spoken. The minority has been noted.
+074,03 Voting,format_set_01,Format confirmed. The experiment now has a shape.
+075,04 Seating,seating_01,Seating has been randomised. Any perceived disadvantage is your own.
+076,05 Draft,booster_2_01,Booster two. Your strategy should be visible by now. To someone.
+077,05 Draft,booster_3_01,Final booster. Last chance to make sense of your choices.
+078,06 Pick Timeout,pick_timeout_01,"I expected very little, but somehow you deliver less."
+079,06 Pick Timeout,pick_timeout_02,Your hesitation is becoming an embarrassment.
+080,06 Pick Timeout,pick_timeout_03,Choose something. Anything. This is getting uncomfortable.
+081,08 Match Results,result_upset_01,A statistical anomaly. It has been logged.
+082,08 Match Results,result_comeback_01,Lost the first game. Won the match. Persistence is not skill. Today it was enough.
+083,08 Match Results,result_edge_01,Victory on minimal life. Efficient. Or lucky. The record does not distinguish.
+084,08 Match Results,result_draw_01,A draw. Nobody improved. Nobody declined.
+085,09 League Progress,qualified_01,Qualification confirmed. Please do not let it go to your head.
+086,09 League Progress,eliminated_math_01,The numbers no longer allow it. The numbers are never wrong.
+087,10 Playoffs,tiebreak_01,A shared place at the cut. Unacceptable. It will be settled at the table.
+088,10 Playoffs,sudden_death_01,Game three. Somebody leaves this table disappointed. I already know who.
+089,10 Playoffs,ko_eliminated_01,Your tournament is over. Thank you for your contribution to the statistics.
+090,11 Champion,champion_upset_01,The champion. An anomaly. It has been logged for further study.
+091,12 Player Names,name_gui,Gui.
+092,12 Player Names,name_zeca,Zeca.
+093,12 Player Names,name_lomba,Lomba.
+094,12 Player Names,name_miguel,Miguel.
+095,12 Player Names,name_camelo,Camelo.
+096,12 Player Names,name_afonso,Afonso.
+097,12 Player Names,name_marques,Marquês.
+098,12 Player Names,name_lagrifa,Lagrifa.
+099,12 Player Names,name_marcelo,Marcelo.
+100,12 Player Names,name_fantasma,Fantasma.
