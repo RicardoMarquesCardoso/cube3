@@ -239,7 +239,7 @@ test('one confirmation closes a match; dispute; operator correction; knockout', 
   r = await sim.act(other, { type: 'matchConfirm', id: m.id }); assert.equal(!r.ok && r.error, 'NOT_YOUR_MATCH');
   s = await sim.must(m.b, { type: 'matchDispute', id: m.id });
   assert.equal(s.league!.matches[0].status, 'in_progress');
-  r = await sim.act(ps[3], { type: 'nextRound' }); assert.equal(!r.ok && r.error, 'ROUND_IN_PROGRESS');
+  s = await sim.must(ps[3], { type: 'nextRound' }); assert.equal(s.league!.round, 0, 'rolling league: nextRound never skips an unfinished round');
   await sim.must(m.b, { type: 'matchReport', id: m.id, a: 0, b: 2 });
   await sim.must(m.a, { type: 'matchConfirm', id: m.id });
   s = await sim.must(ps[0], { type: 'hostSetMatch', id: m.id, a: 1, b: 1 });
@@ -945,4 +945,38 @@ test('groups: the best 2nd of three groups — points, game difference, then a t
   // best 2nd from the best winner's group → best winner plays the 3rd winner
   assert.deepEqual(groupSemis(groups, q, 'B2', ['B1', 'C1', 'A1']).pairs, [['B1', 'A1'], ['C1', 'B2']]);
   assert.deepEqual(groupSemis(groups, q, 'A2', ['B1', 'C1', 'A1']).pairs, [['B1', 'A2'], ['C1', 'A1']]);
+});
+
+test('rolling rounds (Champions League, Groups): a match starts when both players are free; the round closes by itself', async () => {
+  const sim = new Sim(); const ps = await lobby(sim, 6);
+  await sim.must(ps[0], { type: 'startVote' });
+  await votes(sim, ps, () => 'MODERN');
+  await sim.must(ps[0], { type: 'toFormatVote' });
+  await chooseFormat(sim, 'champions');
+  await sim.must(ps[0], { type: 'toSeating' });
+  await sim.must(ps[0], { type: 'beginDraft' });
+  await draft(sim, ps);
+  let s = await sim.state();
+  const L = s.league!;
+  assert.equal(L.matches.length, 15, 'every pairing exists from the start');
+  const [m1] = L.matches.filter((m) => m.round === 1);
+  // m1's players play round 2 against others: those matches wait until m1 and the others' round-1 matches are done
+  const nxt = L.matches.find((m) => m.round === 2 && (m.a === m1.a || m.b === m1.a))!;
+  let r = await sim.act(nxt.a, { type: 'matchStart', id: nxt.id }); assert.equal(!r.ok && r.error, 'PLAYERS_BUSY');
+  const r1 = L.matches.filter((m) => m.round === 1);
+  for (const m of r1) await sim.must(m.a, { type: 'matchStart', id: m.id });
+  // finish only the round-1 matches of nxt's two players
+  const needed = r1.filter((m) => [m.a, m.b].some((p) => p === nxt.a || p === nxt.b));
+  for (const m of needed) { await sim.must(m.a, { type: 'matchReport', id: m.id, a: 2, b: 0 }); s = await sim.must(m.b, { type: 'matchConfirm', id: m.id }); }
+  const left = r1.filter((m) => !needed.includes(m));
+  assert.ok(left.length >= 1, 'a round-1 match is still being played');
+  assert.equal(s.league!.round, 0, 'round 1 not closed yet');
+  s = await sim.must(nxt.a, { type: 'matchStart', id: nxt.id });
+  const started = s.league!.matches.find((m) => m.id === nxt.id)!;
+  assert.equal(started.status, 'in_progress', 'round 2 starts while round 1 is still on');
+  const busyTables = s.league!.matches.filter((m) => m.status === 'in_progress').map((m) => m.table);
+  assert.equal(new Set(busyTables).size, busyTables.length, 'no two running matches share a table');
+  for (const m of left) { await sim.must(m.a, { type: 'matchReport', id: m.id, a: 1, b: 1 }); s = await sim.must(m.b, { type: 'matchConfirm', id: m.id }); }
+  assert.equal(s.league!.round, 1, 'the last round-1 result closes round 1');
+  assert.ok(s.log.some((l) => /^ROUND 1\/5 CLOSED/.test(l)), s.log.join(' | '));
 });

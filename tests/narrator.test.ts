@@ -53,9 +53,11 @@ test('voice: a whole 8-player event announces each moment once, in order', async
   const cues = watch(states), ids = cues.map((c) => c.cue);
   assert.equal(ids[0], 'SYSTEM_ONLINE');
   for (const c of ['LOBBY_WELCOME', 'PROTOCOL_OPEN', 'VOTE_RUNOFF', 'VOTE_DONE', 'FORMAT_SET', 'SEATING', 'DRAFT_START', 'BOOSTER_2', 'BOOSTER_3', 'DRAFT_COMPLETE', 'PLAY_START',
-    'ROUND_START', 'MATCH_START', 'ROUND_COMPLETE', 'CUT', 'SEMIFINAL_START', 'FINAL_START', 'SUDDEN_DEATH', 'KO_ELIMINATED', 'PROTOCOL_END'])
+    'MATCH_START', 'ROUND_COMPLETE', 'CUT', 'SEMIFINAL_START', 'FINAL_START', 'SUDDEN_DEATH', 'KO_ELIMINATED', 'PROTOCOL_END'])
     assert.ok(ids.includes(c), `cue ${c} — got ${ids.join(' ')}`);
   assert.ok(ids.includes('CHAMPION') || ids.includes('CHAMPION_UPSET'));
+  assert.ok(!ids.includes('ROUND_START'), 'Champions League rolls: no "new round" line');
+  assert.equal(ids.filter((c) => c === 'ROUND_COMPLETE').length, 7, 'one "round complete" per round, at its last result');
   assert.ok(ids.some((c) => c.startsWith('RESULT')));
   const once = (c: string) => ids.filter((x) => x === c).length;
   assert.ok(ids.indexOf('LOBBY_WELCOME') < ids.indexOf('PROTOCOL_OPEN'), 'welcome in the lobby, before the election');

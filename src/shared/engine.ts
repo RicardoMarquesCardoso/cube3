@@ -56,6 +56,31 @@ const EM_KEY = /^(e|w|l)\d|^gf2$/;
 /** TV link code: 6 characters, no look-alikes (no 0/O, 1/I/L) */
 export const CENTRAL_CODE = /^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6}$/;
 export const totalRounds = (L: LeagueState) => L.total ?? L.schedule.length;
+// ───────── rolling rounds (owner, 09/12) ─────────
+// Champions League and Groups: every pairing is known from the start, so a player's next match can start as soon as
+// both players have finished their earlier matches; nobody waits for the slowest table. Swiss keeps whole rounds
+// (its pairings come from the previous round's results). `round` stays the first round not yet complete.
+export const rolling = (L: LeagueState) => L.kind !== 'swiss';
+/** Can this league match be started now (both players have finished every earlier match)? */
+export function playable(L: LeagueState, m: Match): boolean {
+  if (m.status !== 'ready') return false;
+  if (!rolling(L)) return m.round === L.round + 1;
+  return L.matches.every((x) => x.round >= m.round || (x.a !== m.a && x.b !== m.a && x.a !== m.b && x.b !== m.b) || x.status === 'completed');
+}
+/** The matches on the tables now: started and not confirmed, or ready to start. Swiss: the round's matches. */
+export function activeMatches(L: LeagueState): Match[] {
+  if (!rolling(L)) return L.matches.filter((m) => m.round === L.round + 1);
+  return L.matches.filter((m) => (m.status !== 'ready' && m.status !== 'completed') || playable(L, m))
+    .sort((a, b) => a.round - b.round || a.table - b.table);
+}
+/** What the screens list: the active matches; when none is left (league over), the last round's matches. */
+export function boardMatches(L: LeagueState): Match[] {
+  const act = activeMatches(L);
+  return act.length || !rolling(L) ? act : L.matches.filter((m) => m.round === L.round + 1);
+}
+/** A player's next match not yet confirmed (rolling leagues), or null. */
+export const nextMatchOf = (L: LeagueState, p: string): Match | null =>
+  L.matches.filter((m) => (m.a === p || m.b === p) && m.status !== 'completed').sort((a, b) => a.round - b.round)[0] ?? null;
 /** Standings with the tiebreak rules of the event's format. */
 export function rankRows(s: EventState, nameFn: (id: string) => string = nameOf): Standing[] {
   const L = s.league;
@@ -190,7 +215,7 @@ function startLeague(s: EventState, now: number, tel: Tel[]) {
   if (s.format === 'double_elim') { startDouble(s, now, tel); return; }
   if (s.format === 'groups') {
     const groups = drawGroups(s.players, seededRng(`${s.id}:${s.createdAt}:groups`)), schedule = groupSchedule(groups);
-    s.league = { kind: 'groups', groups, schedule, round: 0, matches: roundMatches(schedule, 0) };
+    s.league = { kind: 'groups', groups, schedule, round: 0, matches: schedule.flatMap((_, r) => roundMatches(schedule, r)) };
     s.phase = 'league';
     announce(s, 'GROUP STAGE ACTIVE.', now);
     groups.forEach((g, i) => log(s, `GROUP ${GROUP_NAMES[i]} // ${g.map(nameOf).join(' · ')}`));
@@ -211,7 +236,7 @@ function startLeague(s: EventState, now: number, tel: Tel[]) {
     return;
   }
   const schedule = roundRobin(s.players);
-  s.league = { kind: 'rr', schedule, round: 0, matches: roundMatches(schedule, 0) };
+  s.league = { kind: 'rr', schedule, round: 0, matches: schedule.flatMap((_, r) => roundMatches(schedule, r)) };
   s.phase = 'league';
   announce(s, 'TOURNAMENT PROTOCOL ACTIVE.', now);
   log(s, `LEAGUE ROUND 1/${schedule.length} — PAIRINGS LOCKED`);
@@ -532,7 +557,8 @@ function findMatch(s: EventState, id: string): Ref {
   if (typeof id !== 'string') refuse('NO_SUCH_MATCH');
   if (s.phase === 'league' && s.league) {
     const L = s.league, m = L.matches.find((x) => x.id === id);
-    if (!m || m.round !== L.round + 1) refuse('NO_SUCH_MATCH');
+    // rolling leagues: any match of the schedule (starting one checks both players are free: PLAYERS_BUSY)
+    if (!m || (!rolling(L) && m.round !== L.round + 1)) refuse('NO_SUCH_MATCH');
     return { m: m!, bestOf: 2, id, label: `T${m!.table}` };
   }
   if (s.phase === 'ko') {
@@ -555,6 +581,23 @@ function saveMatch(s: EventState, ref: Ref, m: AnyMatch, ctx: Ctx, tel: Tel[], l
   else { putMatch(s, m as Match); if (line) log(s, line); }
 }
 /** Both players confirmed (or the operator imposed it): the result becomes official. */
+/** Rolling leagues: the round counter moves on by itself when the last match of the round is confirmed. */
+function rollRounds(s: EventState, tel: Tel[]) {
+  const L = s.league; if (!L || !rolling(L)) return;
+  let r = L.round;
+  while (r < totalRounds(L) - 1 && L.matches.filter((m) => m.round === r + 1).every((m) => m.status === 'completed')) {
+    r++;
+    tel.push({ type: 'round_started', data: { round: r + 1 } });
+    log(s, `${L.kind === 'groups' ? 'GROUP ' : ''}ROUND ${r}/${totalRounds(L)} CLOSED`);
+  }
+  if (r !== L.round) s.league = { ...L, round: r };
+}
+/** The lowest table number no other running league match is using. */
+function freeTable(L: LeagueState, m: Match): number {
+  const used = new Set(L.matches.filter((x) => x !== m && x.status !== 'ready' && x.status !== 'completed').map((x) => x.table));
+  let t = 1; while (used.has(t)) t++;
+  return t;
+}
 function finalize(s: EventState, ref: Ref, m: AnyMatch, score: Score, ctx: Ctx, tel: Tel[], how: string) {
   const done = { ...m, status: 'completed' as const, score, conf: { a: true, b: true } };
   if ('key' in m) {
@@ -568,6 +611,7 @@ function finalize(s: EventState, ref: Ref, m: AnyMatch, score: Score, ctx: Ctx, 
     tel.push({ type: 'match_completed', data: { match: (m as Match).id, a: score.a, b: score.b, how, ms: m.startedAt ? ctx.now - m.startedAt : null, games: (m.games ?? []).length, byLife: (m.games ?? []).filter((g) => g.by === 'life').length, manual: !!m.manual, a_id: m.a, b_id: m.b } });
     putMatch(s, done as Match);
     log(s, `${ref.label} // ${nameOf(m.a)} ${score.a}–${score.b} ${nameOf(m.b)} — ${how}`);
+    rollRounds(s, tel);
   }
   beep(s, 523, 0.15, 'triangle');
 }
@@ -604,7 +648,7 @@ function botsAct(s: EventState, sec: Secret, ctx: Ctx, tel: Tel[]) {
     const live: Ref[] = [];
     if (s.phase === 'league' && s.league) {
       const L = s.league;
-      for (const m of L.matches.filter((x) => x.round === L.round + 1)) live.push({ m, bestOf: 2, id: m.id, label: `T${m.table}` });
+      for (const m of activeMatches(L)) live.push({ m, bestOf: 2, id: m.id, label: `T${m.table}` });
     }
     if (s.phase === 'ko' && s.ko) {
       for (const m of koAll(s.ko)) live.push({ m, bestOf: 3, id: m.key, label: koLabel(s, m.key) });
@@ -762,7 +806,12 @@ export function apply(state: EventState, secret: Secret, action: Action, ctx: Ct
         const p = need(); const ref = findMatch(s, action.id), m = ref.m;
         if (!inMatch(m, p) && p !== s.host) refuse('NOT_YOUR_MATCH');
         if (m.status !== 'ready') refuse('MATCH_NOT_READY');
-        saveMatch(s, ref, { ...m, status: 'in_progress', startedAt: ctx.now, games: [], gameStartedAt: ctx.now, conf: {} } as AnyMatch, ctx, tel,
+        let table: number | undefined;
+        if (!('key' in m) && s.league && rolling(s.league)) {
+          if (!playable(s.league, m as Match)) refuse('PLAYERS_BUSY');
+          table = freeTable(s.league, m as Match); ref.label = `T${table}`;
+        }
+        saveMatch(s, ref, { ...m, ...(table ? { table } : {}), status: 'in_progress', startedAt: ctx.now, games: [], gameStartedAt: ctx.now, conf: {} } as AnyMatch, ctx, tel,
           `${ref.label} // ${nameOf(m.a)} VS ${nameOf(m.b)} — GAME 1 RUNNING`);
         tel.push({ type: 'match_started', data: { match: ref.id, player: p } });
         tel.push({ type: 'game_started', data: { match: ref.id, game: 1 } });
@@ -850,6 +899,8 @@ export function apply(state: EventState, secret: Secret, action: Action, ctx: Ct
         need(); phase('league');
         const L = s.league!;
         const cur = L.matches.filter((m) => m.round === L.round + 1);
+        // rolling leagues: rounds move on by themselves (rollRounds); this only closes the league once all is played
+        if (rolling(L) && (L.round < totalRounds(L) - 1 || !cur.every((m) => m.status === 'completed'))) break;
         if (!cur.every((m) => m.status === 'completed')) refuse('ROUND_IN_PROGRESS');
         if (L.round >= totalRounds(L) - 1) { if (L.kind === 'groups') lockGroups(s, ctx, tel); else lockTop(s, ctx, tel); break; }
         if (L.kind === 'swiss') {

@@ -240,7 +240,7 @@ export function App() {
   // the match the console is showing (league round in play, or a knockout key)
   const consoleMatch: { m: ConsoleMatch; bestOf: 2 | 3 } | null = (() => {
     if (!counter || !s) return null;
-    if (s.phase === 'league' && s.league) { const m = s.league.matches.find((x) => x.id === counter && x.round === s.league!.round + 1); return m ? { m, bestOf: 2 } : null; }
+    if (s.phase === 'league' && s.league) { const m = s.league.matches.find((x) => x.id === counter && (s.league!.kind !== 'swiss' || x.round === s.league!.round + 1)); return m ? { m, bestOf: 2 } : null; }
     if (s.phase === 'ko' && s.ko) {
       const m = koMatch(s.ko, counter);
       return m ? { m: { ...m, id: m.key }, bestOf: 3 } : null;

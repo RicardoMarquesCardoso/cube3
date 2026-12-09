@@ -2,7 +2,7 @@
 import { useRef, useState } from 'react';
 import type { Action, EventState } from '../shared/engine';
 import { nameOf } from '../domain/profiles';
-import { koAll, koLabel } from '../shared/engine';
+import { koAll, koLabel, playable } from '../shared/engine';
 
 function HoldButton({ label, onDone, disabled }: { label: string; onDone: () => void; disabled?: boolean }) {
   const [p, setP] = useState(0); const t = useRef<number | null>(null);
@@ -25,7 +25,7 @@ export function OperatorPanel({ s, me, act, busy, onClose }: { s: EventState; me
   const others = s.players.filter((p) => p !== me);
   const humans = others.filter((p) => !/^bot\d$/.test(p));
   const [pick, setPick] = useState<string | null>(null);
-  const L = s.league, cur = L ? L.matches.filter((m) => m.round <= L.round + 1).slice().reverse() : [];
+  const L = s.league, cur = L ? L.matches.filter((m) => m.round <= L.round + 1 || m.status !== 'ready' || playable(L, m)).slice().reverse() : [];
   return (
     <div className="overlay" style={{ cursor: 'default', placeContent: 'stretch', justifyItems: 'stretch', overflowY: 'auto', textAlign: 'left', gap: 14, padding: 18 }} role="dialog" aria-label="Operator controls">
       <div className="row"><b className="acc" style={{ letterSpacing: '.14em' }}>OPERATOR CONSOLE // {s.code}</b><button className="btn ghost sm" onClick={onClose}>Close</button></div>
