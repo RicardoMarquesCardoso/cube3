@@ -145,3 +145,17 @@ test('queue: one at a time, priority first, low ones only after a long silence, 
   assert.equal(nextFrom([line('low', 1, 25000)], 30000, 0).line?.key, 'low');
   assert.deepEqual(nextFrom([line('low', 1, 0)], 30000, never).rest, [], 'stale dropped');
 });
+
+test('sudden death: only where the loser is out, once per stage of the bracket — never a row of the same recording', async () => {
+  for (const f of ['double_elim', 'single_elim']) {
+    const cues = watch(await fullEvent(6, f, true));
+    const sd = cues.filter((c) => c.cue === 'SUDDEN_DEATH').map((c) => c.key);
+    assert.equal(new Set(sd).size, sd.length);
+    assert.ok(sd.length <= 6, `${f}: ${sd.join(' ')}`);
+    if (f === 'double_elim') assert.ok(!sd.some((k) => /^sd:w/.test(k)), 'an upper-bracket loser is not out: no sudden death');
+    // never the same recording twice in a row
+    const ids = cues.map((c) => c.cue);
+    for (let i = 1; i < ids.length; i++) assert.ok(!(ids[i] === 'SUDDEN_DEATH' && ids[i - 1] === 'SUDDEN_DEATH'), `${f}: ${ids.join(' ')}`);
+    assert.ok(ids.includes('CHAMPION') || ids.includes('CHAMPION_UPSET'));
+  }
+});

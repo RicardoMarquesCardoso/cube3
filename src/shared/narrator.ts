@@ -10,6 +10,7 @@ import type { KoMatch } from '../domain/knockout';
 import { koAll, rankRows, koLoserOut, isLastMatch } from './engine';
 import { commentary } from './commentary';
 import { passDirection } from '../domain/draft';
+import { deLoserOut } from '../domain/double';
 import { nameOf } from '../domain/profiles';
 import { CLIP } from './voice';
 
@@ -66,7 +67,7 @@ export const EVENTS: EventDef[] = [
     variants: seq(5, (k) => [`elimination_${nn(k)}`, `few_remaining_${nn(((k - 1) % 3) + 1)}`]) },
   { id: 'SEMIFINAL_START', prio: 3, label: 'SEMIFINALS', when: 'The first START of a semifinal.', variants: seq(3, (k) => [`semifinal_${nn(k)}`]) },
   { id: 'FINAL_START', prio: 3, label: 'THE FINAL', when: 'START of the final.', variants: seq(4, (k) => [`final_${nn(k)}`]) },
-  { id: 'SUDDEN_DEATH', prio: 3, label: 'SUDDEN DEATH', when: 'A knockout match reaches 1–1: game 3.', variants: one('sudden_death_01') },
+  { id: 'SUDDEN_DEATH', prio: 3, label: 'SUDDEN DEATH', when: 'A knockout match where the loser is out reaches 1–1 (game 3); once per stage of the bracket, not if the match is already over.', variants: one('sudden_death_01') },
   { id: 'KO_ELIMINATED', prio: 3, name: true, label: 'ELIMINATED', when: 'A player loses a knockout or tiebreak match and is out (name first).', variants: one('ko_eliminated_01') },
   { id: 'CHAMPION', prio: 4, name: true, label: 'CHAMPION', when: 'Champion who was the favourite: 1st in the league or seed 1 (name first).', variants: seq(4, (k) => [`winner_${nn(k)}`]) },
   { id: 'CHAMPION_UPSET', prio: 4, name: true, label: 'CHAMPION', when: 'Champion who was not the favourite (name first).', variants: one('champion_upset_01') },
@@ -187,7 +188,14 @@ export function cuesFor(prev: EventState | null, next: EventState, now: number):
     } else if (kind === 'r') add(l.key, 'ROUND_COMPLETE');
     else if (kind === 'in') add(l.key, 'QUALIFIED', { player: ref });
     else if (kind === 'out') add(l.key, 'ELIMINATED_MATH', { player: ref });
-    else if (kind === 'sd') add(l.key, 'SUDDEN_DEATH');
+    else if (kind === 'sd') {
+      // game 3 where the loser is out, said once per stage of the bracket (one recording: never a row of them).
+      // Not when the match is already over in the same update (bots resolve at once): its result speaks instead.
+      const km = koByKey.get(ref);
+      if (!km || km.status === 'completed') continue;
+      const decisive = km.key === 'final' || km.key === 'gf2' || (next.ko?.de ? deLoserOut(km.key) : !km.key.startsWith('po'));
+      if (decisive) add(km.key === 'gf2' ? 'sd:final' : `sd:${km.key.replace(/_?\d+$/, '') || km.key}`, 'SUDDEN_DEATH'); // the grand final and its reset: once
+    }
     else if (l.key === 'champ' && next.champion) {
       add('champ', favourite(next, next.champion) ? 'CHAMPION' : 'CHAMPION_UPSET', { player: next.champion });
       add('end', 'PROTOCOL_END');
