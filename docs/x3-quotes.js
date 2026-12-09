@@ -110,12 +110,12 @@
       lose: ["Vou rever as minhas escolhas."] // P
     },
     MARQUES: {
-      pick: ["O Marquês chegou."], // P
-      dmg: ["Ei, cuidado com o boné!"], // P
-      low: ["Relaxa, está tudo controlado."], // P
-      heal: ["Fresquinho."], // P
+      pick: ["Não arrumo que já fiz a app"],
+      dmg: ["*Sorriso Nervoso*"],
+      low: ["Empate?"],
+      heal: ["Já vais ver o que é bom para a tosse!"],
       win: ["Classe é classe."], // P
-      lose: ["Não vi nada, estava de óculos."] // P
+      lose: ["Que piroco!"]
     },
     LAGRIFA: {
       pick: ["A obra-prima começa agora."], // P
@@ -126,11 +126,11 @@
       lose: ["Os génios nunca são compreendidos."] // P
     },
     MARCELO: {
-      pick: ["Chegou o mago."], // P
+      pick: ["Não preferiam fazer em casa?"],
       dmg: ["Isso não era suposto acontecer."], // P
       low: ["Ainda tenho um truque na manga."], // P
       heal: ["Magia."], // P
-      win: ["Abracadabra, perdeste."], // P
+      win: ["O que é ‘Convoke’?"],
       lose: ["O truque falhou."] // P
     }
   };
