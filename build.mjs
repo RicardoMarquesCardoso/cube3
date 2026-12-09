@@ -17,6 +17,8 @@ const v = createHash('sha256').update(js).digest('hex').slice(0, 10);
 writeFileSync(`${out}/app.js`, js);
 
 const css = readFileSync('src/styles.css', 'utf8');
+// the extra scripts get their own content hash too, so a phone never keeps an old copy (GitHub Pages caches 10 min)
+const pv = (f) => `${f}?v=${createHash('sha256').update(readFileSync(`public/${f}`)).digest('hex').slice(0, 10)}`;
 for (const f of readdirSync('public', { withFileTypes: true })) if (f.isFile()) copyFileSync(`public/${f.name}`, `${out}/${f.name}`);
 // THE CUBE's voice: the owner's 100 recordings public/voice/<id>.mp3 (catalog: src/shared/voice.ts);
 // voice/manifest.json lists what is installed, so the TV skips a missing recording instead of failing.
@@ -42,12 +44,12 @@ writeFileSync(`${out}/index.html`, `<!DOCTYPE html>
 </head>
 <body>
 <div id="root"></div>
-<script src="x3-lagrifa.js"></script>
-<script src="x3-marcelo.js"></script>
+<script src="${pv('x3-lagrifa.js')}"></script>
+<script src="${pv('x3-marcelo.js')}"></script>
 <script src="${SUPABASE_JS}" crossorigin="anonymous"></script>
 <script src="app.js?v=${v}"></script>
-<script src="x3-avatars.js"></script>
-<script src="x3-quotes.js"></script>
+<script src="${pv('x3-avatars.js')}"></script>
+<script src="${pv('x3-quotes.js')}"></script>
 </body>
 </html>
 `);
