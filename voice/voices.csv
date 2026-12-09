@@ -123,3 +123,19 @@ number,category,filename,text
 122,09 League Progress,player_eliminated_05_a,One less variable.
 123,09 League Progress,player_eliminated_05_b,Eliminated.
 124,10 Playoffs,player_eliminated_06,Removed from contention. The Cube is unimpressed.
+125,08 Match Results,match_win_01,"{OPPONENT}, thank you for participating. Your defeat was so convincing it almost looked intentional."
+126,08 Match Results,match_win_02,"{OPPONENT}, you can put your deck away. Today was clearly not your day. Or your tournament."
+127,08 Match Results,match_win_03,"{OPPONENT}, you were defeated with an efficiency worth studying. Not for the right reasons."
+128,08 Match Results,match_win_04,"{OPPONENT}, you had a plan. Unfortunately, your opponent had a brain."
+129,08 Match Results,match_win_05,"{OPPONENT}, your contribution to this match was essential. Someone had to lose."
+130,08 Match Results,match_draw_01_a,An inconclusive result between
+131,08 Match Results,match_draw_01_b,and
+132,08 Match Results,match_draw_01_c,", neither of you managed to prevail."
+133,08 Match Results,match_draw_02_a,The records show an equal result for
+134,08 Match Results,match_draw_02_b,and
+135,08 Match Results,match_draw_02_c,. Neither has distinguished themselves.
+136,08 Match Results,match_draw_03_a,A statistical deadlock between
+137,08 Match Results,match_draw_03_b,and
+138,08 Match Results,match_draw_03_c,. I expected more from both of you.
+139,08 Match Results,match_draw_04,A draw. Nobody improved. Nobody declined.
+140,08 Match Results,match_draw_05,The match ends without a winner. A disappointing use of everyone's time.
