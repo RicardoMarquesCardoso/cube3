@@ -205,8 +205,8 @@ test('sudden death: only where the loser is out, once per stage of the bracket â
   }
 });
 
-test('the pick timer starts after THE CUBE has spoken (with a TV linked): draft intro, booster change, first pass', async () => {
-  const { DRAFT_INTRO_MS, boosterMs, PASS_MS, VOICE_MARGIN_MS } = await import('../src/shared/voicetime');
+test('timers start after THE CUBE has spoken (with a TV linked): draft intro, booster change, first pass, deckbuilding', async () => {
+  const { DRAFT_INTRO_MS, boosterMs, PASS_MS, DECK_INTRO_MS, VOICE_MARGIN_MS } = await import('../src/shared/voicetime');
   const { OVERLAY_MS, TRANSFER_MS } = await import('../src/shared/engine');
   // the waits cover the longest recording of each moment
   const longest = (id: string) => Math.max(...EVENT[id].variants.map((v) => lengthMs(v)));
@@ -233,5 +233,20 @@ test('the pick timer starts after THE CUBE has spoken (with a TV linked): draft 
     sim.t = s.draft!.transferUntil; s = await sim.must('gui', { type: 'tick' });
     assert.equal(s.draft!.pos.pick, 2);
     assert.equal(s.draft!.startedAt, tv ? Math.max(moved + TRANSFER_MS, moved + PASS_MS + VOICE_MARGIN_MS) : moved + TRANSFER_MS);
+    // the draft ends: the deckbuilding clock waits for "Draft completeâ€¦ deckbuilding available"
+    const t1 = sim.t;
+    s = await sim.must('gui', { type: 'hostSkipDraft', scope: 'draft' });
+    assert.equal(s.phase, 'deckbuilding');
+    assert.equal(s.deck!.startedAt - t1, tv ? DECK_INTRO_MS + VOICE_MARGIN_MS : 0);
+    s = await sim.must('zeca', { type: 'deckReady', ready: true });   // ready while THE CUBE speaks: 00:00, never negative
+    assert.equal(s.deck!.ready.zeca, s.deck!.startedAt);
   }
+});
+
+test('timed lines (the server waits for them) skip the queue and the pause', () => {
+  const sp = (cue: string, prio: 1 | 2 | 3 | 4, at: number): Spoken => ({ key: cue, cue, prio, at, clips: [], caption: '', parts: [] });
+  const q = [sp('SEATING', 2, 0), sp('MATCH_START', 3, 1), sp('PASS_LEFT', 3, 2)];
+  const r = nextFrom(q, 3000, 2900);   // 100 ms after the last line: inside the pause
+  assert.equal(r.line?.cue, 'PASS_LEFT'); assert.equal(r.rest.length, 2);
+  assert.equal(nextFrom(r.rest, 3000, 2900).line, null, 'the others still wait for the pause');
 });

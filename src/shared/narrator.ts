@@ -13,6 +13,7 @@ import { passDirection } from '../domain/draft';
 import { deLoserOut } from '../domain/double';
 import { nameOf } from '../domain/profiles';
 import { CLIP } from './voice';
+import { TIMED_CUES } from './voicetime';
 
 export type Prio = 1 | 2 | 3 | 4; // low · normal · high · max
 export const PRIO_NAME: Record<Prio, string> = { 1: 'LOW', 2: 'NORMAL', 3: 'HIGH', 4: 'MAX' };
@@ -307,6 +308,9 @@ export const GAP_MS = 2500, LOW_QUIET_MS = 20000;
 /** Next announcement to play (highest priority, then oldest), dropping stale ones. */
 export function nextFrom(queue: Spoken[], now: number, lastEnd: number): { line: Spoken | null; rest: Spoken[] } {
   const live = queue.filter((x) => now - x.at <= TTL[x.prio]);
+  // a line the server is timing (a pick or the deckbuilding clock starts after it) never waits for the pause
+  const timed = live.filter((x) => TIMED_CUES.includes(x.cue)).sort((a, b) => a.at - b.at)[0];
+  if (timed) return { line: timed, rest: live.filter((x) => x !== timed) };
   if (now - lastEnd < GAP_MS) return { line: null, rest: live };
   const ok = live.filter((x) => x.prio > 1 || now - lastEnd >= LOW_QUIET_MS)
     .sort((a, b) => b.prio - a.prio || a.at - b.at);
