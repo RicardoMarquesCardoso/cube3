@@ -99,7 +99,7 @@ with sync_playwright() as pw:
         return s
     act(phone, {'type': 'startVote'}); vote('MODERN')
     wait_text(tv, 'SELECTED:'); time.sleep(0.5); tv.screenshot(path=f'{SHOTS}/tv-03-vote.png')
-    act(phone, {'type': 'toFormatVote'}); vote('champions')
+    act(phone, {'type': 'toFormatVote'}); vote(os.environ.get('CUBE3_FORMAT', 'champions'))
     act(phone, {'type': 'toSeating'})
     wait_text(tv, 'PACK 1 PASSES'); time.sleep(3); narr('seating'); tv.screenshot(path=f'{SHOTS}/tv-04-seating.png'); tv.set_viewport_size({'width': 1896, 'height': 870}); time.sleep(.6); tv.screenshot(path=f'{SHOTS}/tv-04-seating-short.png'); tv.set_viewport_size({'width': 1920, 'height': 1080})
     act(phone, {'type': 'beginDraft'})
@@ -143,8 +143,8 @@ with sync_playwright() as pw:
         s = act(phone, {'type': 'nextRound'})
         if s['phase'] != 'league': break
     if state(phone)['phase'] == 'ko':   # bots vote at random: plain swiss has no knockout
-        wait_text(tv, 'ONE PLAYER WILL REMAIN', 10000)
-        time.sleep(3.5); tv.screenshot(path=f'{SHOTS}/tv-08-knockout.png')
+        wait_text(tv, ' REMAIN', 10000)
+        time.sleep(8); tv.screenshot(path=f'{SHOTS}/tv-08-knockout.png')
     assert 'COMMENTARY' in tv.locator('.tv-ticker').inner_text(), tv.locator('.tv-ticker').inner_text()
     for _ in range(20):
         s = state(phone)

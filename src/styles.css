@@ -530,3 +530,81 @@ p.typed{display:grid}p.typed>span{grid-area:1/1}p.typed>.gh{visibility:hidden}
 .tv-narr{background:rgba(20,6,10,.28)!important;backdrop-filter:blur(16px) saturate(1.3)!important;-webkit-backdrop-filter:blur(16px) saturate(1.3)!important;border-color:rgba(255,45,45,.55)!important;box-shadow:0 0 1.6vw rgba(255,45,45,.22),inset 0 1px 0 rgba(255,255,255,.08)!important}
 .tv-narr:after{background:rgba(20,6,10,.28)!important;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}
 .tv-narr p,.tv-narr small{text-shadow:0 1px .3vw rgba(0,0,0,.85)}
+/* Knockouts (09/12): a spotlight + live feed on top (like the league), the bracket underneath, using the whole
+   height down to the ticker (THE CUBE's glass bubble floats over it) */
+.tv-kot{height:100%;min-height:0;display:grid;grid-template-rows:minmax(0,40vh) auto minmax(0,1fr);gap:1vw}
+.tv-kot-top{display:grid;grid-template-columns:minmax(0,1fr) 26vw;gap:1.4vw;min-height:0}
+.tv-kot-top .tv-spot{height:100%;box-sizing:border-box}
+.tv-kot-top .tv-feed{min-height:0}
+.tv-kot-top .tv-fd{grid-template-columns:4vw 3vw minmax(0,1fr);font-size:1.15vw;padding:.55vw 0}
+.tv-spot-life.st{grid-template-columns:9vw minmax(0,1fr) 15vw minmax(0,1fr) 9vw}
+.tv-spot-stakes{font-family:ui-monospace,Menlo,monospace;font-size:.95vw;letter-spacing:.18em;line-height:1.5;text-align:center;color:#9AA7B6}
+.tv-spot.edge .tv-spot-stakes,.tv-spot.run .tv-spot-stakes{color:#FF6A6A}
+.tv-kot-bar{display:flex;justify-content:space-between;align-items:baseline;font-family:ui-monospace,Menlo,monospace;letter-spacing:.28em}
+.tv-kot-bar b{font-size:1vw;font-weight:400;color:var(--a)}.tv-kot-bar span{font-size:.95vw;color:#9AA7B6}
+.tv-kb{position:relative;min-height:0;display:grid;gap:1vw}
+.tv-kb.de{grid-template-columns:minmax(0,1fr) 15vw;grid-template-rows:minmax(0,1.15fr) minmax(0,1fr)}
+.tv-kb-lines{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;z-index:0}
+.tv-kb-lines path{fill:none;stroke:#2A3442;stroke-width:2}
+.tv-kb-lines path.lit{stroke:var(--a);filter:drop-shadow(0 0 4px #36E3FF88)}
+.tv-kb-lines path.drop{stroke:#FF2D2D;stroke-dasharray:6 6;opacity:.75}
+.tv-kb-cols{height:100%;min-height:0;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:3vw}
+.tv-kb-cols.mirror{gap:4vw}
+.tv-kc{display:flex;flex-direction:column;justify-content:space-around;gap:.6vw;min-height:0;position:relative;z-index:1}
+.tv-kb-band{position:relative;display:flex;flex-direction:column;gap:.4vw;min-height:0;grid-column:1}
+.tv-kb-band small{font-family:ui-monospace,Menlo,monospace;font-size:.8vw;letter-spacing:.28em;color:var(--a)}
+.tv-kb-band.low{padding:.5vw .6vw 0;margin:0 -.6vw;border-top:1px solid #FF2D2D66;background:linear-gradient(#FF2D2D12,transparent)}
+.tv-kb-band.low small{color:#FF6A6A}
+.tv-kb-band .tv-kb-cols{flex:1;gap:2vw}
+.tv-kb-gf{grid-column:2;grid-row:1/3;display:flex;flex-direction:column;justify-content:center;gap:1vw;position:relative;z-index:1}
+.tv-kb-gf .tv-kc{justify-content:center}
+.tv-kn{border:2px solid #1C2633;background:#080B10f2;padding:.4vw .7vw;display:flex;flex-direction:column;gap:.3vw;min-width:0}
+.tv-kn.low{border-color:#FF2D2D55;background:#16070Af2}
+.tv-kn.run{border-color:var(--a)}
+.tv-kn.spot{border-color:#FF2D2D;box-shadow:0 0 1.4vw #FF2D2D59}
+.tv-kn.gold{border-color:#F2D27A;box-shadow:0 0 1.6vw #F2D27A33}
+.tv-kn.bye{opacity:.35}
+.tv-kn-head{display:flex;justify-content:space-between;gap:.6vw;font-family:ui-monospace,Menlo,monospace;font-size:.68vw;letter-spacing:.16em;color:#7D8A99;white-space:nowrap}
+.tv-kn-head span:first-child{overflow:hidden;text-overflow:ellipsis}
+.tv-kn.spot .tv-kn-head,.tv-kn.low .tv-kn-head{color:#FF6A6A}.tv-kn.gold .tv-kn-head{color:#F2D27A}.tv-kn.run .tv-kn-head span:last-child{color:var(--a)}
+.tv-kn-row{display:flex;align-items:center;gap:.6vw;min-width:0;height:min(2.1vw,3.6vh)}
+.tv-kn-row .tv-face{width:min(2.1vw,3.6vh)!important;height:min(2.1vw,3.6vh)!important;flex:none}
+.tv-kn-row b{flex:1;min-width:0;font-size:min(1.25vw,2.3vh);letter-spacing:.03em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tv-kn-row em{font-style:normal;font-family:ui-monospace,Menlo,monospace;font-weight:700;font-size:min(1.3vw,2.4vh);color:#5E6B7A;min-width:1.6vw;text-align:right}
+.tv-kn-row.win em{color:var(--a)}
+.tv-kn-row em.life{color:#E8EEF4}.tv-kn-row em.warn{color:#FFB020}.tv-kn-row em.crit{color:#FF2D2D}
+.tv-kn-row.out b{color:#5E6B7A;text-decoration:line-through;text-decoration-color:#FF2D2D99}
+.tv-kn-row.out .tv-face{filter:grayscale(1) brightness(.6)}
+.tv-kn-row.out .tv-face::after{content:"";position:absolute;inset:0;background:linear-gradient(45deg,transparent 46%,#FF2D2D 47% 53%,transparent 54%),linear-gradient(-45deg,transparent 46%,#FF2D2D 47% 53%,transparent 54%)}
+.tv-kn-row.tbd span{font-family:ui-monospace,Menlo,monospace;font-size:.75vw;letter-spacing:.18em;color:#5E6B7A}
+.tv-kn-ph{width:min(2.1vw,3.6vh);height:min(2.1vw,3.6vh);border:1.5px dashed #2A3442;box-sizing:border-box;flex:none}
+.tv-kn-lives{display:inline-flex;gap:.3vw}
+.tv-kn-lives i{width:.6vw;height:.6vw;transform:rotate(45deg);border:1.5px solid #3A4654}
+.tv-kn-lives i.on{background:var(--a);border-color:var(--a)}
+.tv-kn-lives.last i.on{background:#FF2D2D;border-color:#FF2D2D}
+.tv-kn.bye{opacity:.45;padding:.25vw .6vw;gap:.15vw}
+.tv-kot.de{grid-template-rows:minmax(0,34vh) auto minmax(0,1fr)}
+.tv-kb.de .tv-kn{padding:.25vw .55vw;gap:.15vw}
+.tv-kb.de .tv-kn-head{font-size:.6vw}
+.tv-kb.de .tv-kn-row{height:min(1.5vw,2.5vh);gap:.45vw}
+.tv-kb.de .tv-kn-row .tv-face,.tv-kb.de .tv-kn-ph{width:min(1.5vw,2.5vh)!important;height:min(1.5vw,2.5vh)!important}
+.tv-kb.de .tv-kn-row b{font-size:min(1vw,1.85vh)}.tv-kb.de .tv-kn-row em{font-size:min(1.05vw,1.9vh)}
+.tv-kb.de .tv-kc{gap:.35vw}
+.tv-kb-cols.mirror.plain{grid-auto-columns:minmax(0,22vw);justify-content:center;gap:5vw}
+/* double: upper bracket | lower bracket | grand final, side by side (each band gets the full height) */
+.tv-kb.de{grid-template-columns:minmax(0,1fr) minmax(0,1.15fr) 12vw;grid-template-rows:minmax(0,1fr);gap:1.6vw}
+.tv-kb.de .tv-kb-band.up{grid-column:1;grid-row:1}
+.tv-kb.de .tv-kb-band.low{grid-column:2;grid-row:1;margin:0;padding:0 0 0 1.2vw;border-top:0;border-left:1px solid #FF2D2D66;background:linear-gradient(90deg,#FF2D2D12,transparent 70%)}
+.tv-kb.de .tv-kb-gf{grid-column:3;grid-row:1}
+.tv-kb.de .tv-kb-band .tv-kb-cols{gap:1.6vw}
+.tv-kb.de .tv-kn-row{height:min(1.7vw,2.9vh)}
+.tv-kb.de .tv-kn-row .tv-face,.tv-kb.de .tv-kn-ph{width:min(1.7vw,2.9vh)!important;height:min(1.7vw,2.9vh)!important}
+.tv-kb.de .tv-kn-row.tbd span{font-size:.62vw;letter-spacing:.12em}
+.tv-kb.de{grid-template-columns:minmax(0,1fr) minmax(0,1.25fr) 10vw;gap:1vw}
+.tv-kb.de .tv-kb-band .tv-kb-cols{gap:.9vw}
+.tv-kb.de .tv-kn-lives i{width:.45vw;height:.45vw}
+.tv-kb.de .tv-kn-row em{min-width:1vw}
+.tv-kot .tv-spot-life em{font-size:min(6.2vw,11.5vh)}
+.tv-kot .tv-spot-p .tv-face{width:min(6.6vw,12vh)!important;height:min(6.6vw,12vh)!important}
+.tv-kot .tv-spot-head{white-space:nowrap}
+.tv-kot-top .tv-fd{grid-template-columns:4vw 4.6vw minmax(0,1fr)}

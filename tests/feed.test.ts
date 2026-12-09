@@ -5,7 +5,7 @@ import { feedOf, FeedMatch } from '../src/ui/feed';
 const name = (id: string) => id.toUpperCase();
 const T0 = 1_000_000;
 
-test('feed: swings, edge, games and the final, newest first; The Cube rarely', () => {
+test('feed: short lines for swings, games and the final, newest first; no Cube lines', () => {
   const m: FeedMatch = {
     id: 'r1t1', tag: 'T1', a: 'gui', b: 'zeca', status: 'completed', startedAt: T0, reportedAt: T0 + 900_000, score: { a: 2, b: 0 },
     games: [
@@ -15,14 +15,14 @@ test('feed: swings, edge, games and the final, newest first; The Cube rarely', (
   };
   const f = feedOf([m], {}, name, 50);
   const texts = f.map((x) => x.text);
-  assert.ok(texts.includes('ZECA 20 → 14 · −6 IN ONE SWING'));
-  assert.ok(texts.includes('ZECA 14 → 4 · −10 IN ONE SWING · ON THE EDGE'));
-  assert.ok(texts.includes('GAME 1 → GUI · ZECA AT 0'));
-  assert.ok(texts.includes('FINAL · GUI 2–0 ZECA · CLEAN SWEEP'));
-  assert.equal(f[0].tone, 'tx'); // the verdict comes right after the final
+  assert.ok(texts.includes('ZECA −6 → 14'));
+  assert.ok(texts.includes('ZECA −10 → 4'));
+  assert.ok(texts.includes('G1 GUI'));
+  assert.ok(texts.includes('GUI VS ZECA'));
+  assert.equal(f[0].text, 'GUI 2–0 ZECA · SWEEP');
   for (let i = 1; i < f.length; i++) assert.ok(f[i - 1].at >= f[i].at, 'newest first');
-  const cube = f.filter((x) => x.tone === 'tx').map((x) => x.at).sort((a, b) => a - b);
-  for (let i = 1; i < cube.length; i++) assert.ok(cube[i] - cube[i - 1] >= 60000, 'The Cube waits a minute between lines');
+  assert.ok(!f.some((x) => x.tone === 'tx'), 'THE CUBE speaks in its bubble, not in the feed');
+  for (const t of texts) assert.ok(t.length <= 24, `short: ${t}`);
 });
 
 test('feed: a game in progress reads the live curve; concessions and small changes', () => {
@@ -30,10 +30,10 @@ test('feed: a game in progress reads the live curve; concessions and small chang
     games: [{ n: 1, winner: 'lomba', by: 'concede', startedAt: T0, endedAt: T0 + 300_000, life: [9, 17] }] };
   const f = feedOf([m], { sf1: { game: 2, life: [3, 20], curve: [[0, 20, 20], [20, 18, 20], [40, 8, 20], [60, 3, 20], [80, 3, 26]] } }, name, 50);
   const texts = f.map((x) => x.text);
-  assert.ok(texts.includes('GAME 1 → LOMBA · CAMELO CONCEDED AT 9'));
-  assert.ok(texts.includes('CAMELO 18 → 8 · −10 IN ONE SWING'));
-  assert.ok(texts.includes('CAMELO 8 → 3 · −5 IN ONE SWING · ON THE EDGE'));
-  assert.ok(texts.includes('LOMBA RECOVERS +6 · 20 → 26'));
-  assert.ok(!texts.some((t) => t.includes('20 → 18')), 'small changes stay out');
-  assert.equal(f.find((x) => x.text === 'CAMELO 18 → 8 · −10 IN ONE SWING')!.at, T0 + 300_000 + 40_000);
+  assert.ok(texts.includes('G1 LOMBA · CONCEDED'));
+  assert.ok(texts.includes('CAMELO −10 → 8'));
+  assert.ok(texts.includes('CAMELO −5 → 3'));
+  assert.ok(texts.includes('LOMBA +6 → 26'));
+  assert.ok(!texts.some((t) => t.includes('→ 18')), 'small changes stay out');
+  assert.equal(f.find((x) => x.text === 'CAMELO −10 → 8')!.at, T0 + 300_000 + 40_000);
 });
