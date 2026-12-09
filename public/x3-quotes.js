@@ -4,7 +4,7 @@
   //  hit:  shown in the life counter (outlined bubble) when the player takes more than 3 damage
   //        in one go, drops below 10 or below 5, or recovers life. Picked at random, no repeats
   //        until the list runs out.
-  // Per player: pick (identity screen); in the life counter: dmg (one hit of dmgMin+ damage),
+  // Per player: pick (identity screen); in the life counter: dmg (one hit of 3+ damage; dmgMin overrides),
   // low (drops below 10 or below 5), heal (gains life), win / lose (a life total reaches 0:
   // that player "loses", the opponent "wins"; the counter still decides nothing).
   // Lines marked // P are placeholders written by Claude, to be replaced.
@@ -62,42 +62,41 @@
   ];
   const Q = {
     GUI: {
-      dmgMin: 3,
-      pick: ["Hoje há combo."], // P
+      pick: ["Desculpem o atraso!"],
       dmg: ["Ei! Olha aí"],
-      low: ["Calma, ainda tenho outs."], // P
-      heal: ["Ai q bô"],
+      low: ["Tem calma que ainda te fodo."],
+      heal: ["Ai q bô!"],
       win: ["É só pintar o combo"],
       lose: ["Fodasse!"]
     },
     CAMELO: {
-      pick: ["Ratatatatatata!"],
+      pick: ["O Miguel é que diz Ratatatata!"],
       dmg: CAMEL_FACTS,
       low: CAMEL_FACTS,
       heal: ["Mmm, sabe a galinha!"],
-      win: ["Um camelo nunca esquece. Nem perdoa."], // P
+      win: CAMEL_FACTS,
       lose: ["Nunca sai terrenos!"]
     },
     ZECA: {
-      pick: ["Tipo…"],
+      pick: ["The rrrivers will rrrun rrred"],
       dmg: ["Tipo… isso doeu."], // P
       low: ["Tipo… estou bem. Mais ou menos."], // P
       heal: ["Tipo, nem senti."], // P
       win: ["Tipo… ganhei?"], // P
-      lose: ["Tipo… pronto."] // P
+      lose: ["Pah se for para isto não jogo mais"]
     },
     LOMBA: {
       pick: ["Fazer esse, já venho!"],
       dmg: ["Espera, pausa, já venho!"], // P
       low: ["Vou só ali e volto já."], // P
-      heal: ["Voltei! Perdi alguma coisa?"], // P
+      heal: ["Verde como a erva"],
       win: ["Ganhei. Agora vou mesmo ali."], // P
-      lose: ["Pronto, já venho… no próximo."] // P
+      lose: ["Decisão minha! Não há cá choros!"]
     },
     MIGUEL: {
-      pick: ["Venho em paz. Mais ou menos."], // P
-      dmg: ["Ofereço a outra face."], // P
-      low: ["Isto é uma provação."], // P
+      pick: ["Chama-me Robalo, é mais gamer!"],
+      dmg: ["Come on Cuh!"],
+      low: ["Meat is not on the menu."],
       heal: ["Ressuscitei."], // P
       win: ["Está consumado."], // P
       lose: ["Perdoai-lhes, que não sabem o que jogam."] // P
@@ -137,7 +136,7 @@
   };
   // shared with the TV (big moments when a match is decided)
   window.X3_QUOTES = Q;
-  const PICK_MS = 5000, HIT_HOLD_MS = 6000, TYPE_CPS = 40, BIG_HIT = 4;
+  const PICK_MS = 5000, HIT_HOLD_MS = 6000, TYPE_CPS = 40, BIG_HIT = 3;
   const COUNTER_KINDS = ["dmg", "low", "heal", "win", "lose"];
   const RM = matchMedia("(prefers-reduced-motion: reduce)");
   const nk = s => (s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toUpperCase();
