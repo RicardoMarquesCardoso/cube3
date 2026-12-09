@@ -146,8 +146,10 @@ function Half({ id, life, delta, flipped, wins, running, onAdj, onSet, onConcede
   return (
     <section className={`lc-half ${flipped ? 'flip' : ''}`} aria-label={`${nameOf(id)} life`}>
       <div className="lc-who">
-        <WoundAvatar id={id} life={life} />
-        <div className="lc-id"><b>{nameOf(id)}</b><small className={`mono w${woundLevel(w)}`}>{LABEL[w]}</small></div>
+        <div className="lc-ph">
+          <WoundAvatar id={id} life={life} />
+          <div className="lc-id"><b>{nameOf(id)}</b><small className={`mono w${woundLevel(w)}`}>{LABEL[w]}</small></div>
+        </div>
         <div className="lc-pips mono" aria-label={`${wins} games won`}>{Array.from({ length: 2 }, (_, i) => <i key={i} className={i < wins ? 'on' : ''} />)}</div>
       </div>
       <button className={`lc-total mono ${life <= 0 ? 'dead' : ''}`} disabled={!running}

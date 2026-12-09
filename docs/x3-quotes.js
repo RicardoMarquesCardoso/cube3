@@ -256,11 +256,11 @@
   }
 
   function placeHalf(half, st) {
-    const who = half.querySelector(".lc-who"), av = half.querySelector(".lc-av");
+    const who = half.querySelector(".lc-who"), av = half.querySelector(".lc-av"), ph = half.querySelector(".lc-ph") || av;
     if (!who || !av) return;
     // measure against the half itself (the photo is positioned, so offsetLeft/Top would mix parents)
-    const h = half.getBoundingClientRect(), a = av.getBoundingClientRect(), flip = half.classList.contains("flip");
-    const left = (flip ? h.right - a.left : a.right - h.left) + 10, top = flip ? h.bottom - a.bottom : a.top - h.top;
+    const h = half.getBoundingClientRect(), a = av.getBoundingClientRect(), p = ph.getBoundingClientRect(), flip = half.classList.contains("flip");
+    const left = (flip ? h.right - p.left : p.right - h.left) + 10, top = flip ? h.bottom - a.bottom : a.top - h.top;
     st.b.style.left = left + "px";
     st.b.style.right = (parseFloat(getComputedStyle(half).paddingRight) || 14) + "px";
     st.b.style.top = top + "px";
@@ -366,7 +366,8 @@
   }
   function placeResult(it) {
     if (!it.anchor.isConnected) { it.b.style.display = "none"; return; }
-    it.b.style.display = "";
+    it.b.style.display = document.querySelector(".lc") ? "none" : "";
+    if (it.b.style.display) return;
     const c = it.card.getBoundingClientRect(), a = it.anchor.getBoundingClientRect();
     const w = Math.max(140, c.width / 2 - 18);
     const left = it.side === "L" ? c.left + 12 : c.right - 12 - w;
@@ -380,6 +381,8 @@
 
   const nameOf = el => { let s = ""; el.childNodes.forEach(n => { if (n.nodeType === 3) s += n.nodeValue; }); return s.trim(); };
   function checkResults() {
+    // the life console covers the match cards: its own bubble speaks, the cards behind stay silent
+    if (document.querySelector(".lc")) { live.forEach(it => { it.b.style.display = "none"; }); }
     // league: the device player's match card
     document.querySelectorAll(".panel.hot").forEach(card => {
       const vs = card.querySelector(".vs"), sc = vs && vs.querySelector(".score");
@@ -392,6 +395,7 @@
       const key = "L|" + (round ? round.textContent : "") + "|" + (head ? head.textContent : "") + "|" + nameOf(who[0]) + "|" + nameOf(who[1]);
       if (seen.has(key)) return;
       seen.add(key);
+      if (document.querySelector(".lc")) return;
       const leftWon = +m[1] > +m[2];
       resultBubble(card, who[0], "L", nameOf(who[0]), leftWon ? "win" : "lose");
       resultBubble(card, who[1], "R", nameOf(who[1]), leftWon ? "lose" : "win");
@@ -404,6 +408,7 @@
       const key = "K|" + (label ? label.textContent : "") + "|" + nameOf(sides[0]) + "|" + nameOf(sides[1]);
       if (seen.has(key)) return;
       seen.add(key);
+      if (document.querySelector(".lc")) return;
       [0, 1].forEach(i => resultBubble(card, sides[i], i ? "R" : "L", nameOf(sides[i]), sides[i].classList.contains("win") ? "win" : "lose"));
     });
   }
