@@ -13,7 +13,7 @@ import { FORMATS, CUBES, formatValidFor, formatName, cutSize, cutFor, swissRound
 import { isProfile, isBot, nameOf } from '../domain/profiles';
 
 export const OVERLAY_MS = 1900;
-export const TRANSFER_MS = 1700;
+export const TRANSFER_MS = 5000; // the TRANSFER beat between picks (owner: 5 s)
 export const REVEAL_MS = 3200;
 export const DECIDE_MS = 3400;
 export const STALE_MS = 12 * 3600 * 1000;

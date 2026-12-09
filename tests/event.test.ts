@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Sim } from './helpers';
 import { ROSTER } from '../src/domain/profiles';
-import { advance, hasDue, EventState, koAll, rankRows, seededRng } from '../src/shared/engine';
+import { advance, hasDue, EventState, koAll, rankRows, seededRng, TRANSFER_MS } from '../src/shared/engine';
 import { totalPicks } from '../src/domain/draft';
 import { standings } from '../src/domain/league';
 
@@ -213,7 +213,7 @@ test('draft: no confirming before the pick starts, retract, operator force, neve
   s = await sim.must('gui', { type: 'hostForceConfirm', player: 'miguel' });
   assert.ok(s.draft!.transferUntil > 0);
   r = await sim.act('gui', { type: 'retract' }); assert.equal(!r.ok && r.error, 'TRANSFER_IN_PROGRESS');
-  sim.wait(2000);
+  sim.wait(TRANSFER_MS + 300);
   s = await sim.must('lomba', { type: 'tick' });
   assert.equal(s.draft!.pos.pick, 2);
   assert.ok(sim.store.telemetry.some((t) => t.type === 'pick_confirmed' && t.data.forced));
@@ -418,7 +418,7 @@ test('operator can skip a pick, a pack, or the whole draft (tests)', async () =>
   let r = await sim.act('zeca', { type: 'hostSkipDraft', scope: 'pick' }); assert.equal(!r.ok && r.error, 'OPERATOR_ONLY');
   let s = await sim.must('gui', { type: 'hostSkipDraft', scope: 'pick' });
   assert.ok(s.draft!.transferUntil > 0);
-  sim.wait(2000); s = await sim.must('gui', { type: 'tick' });
+  sim.wait(TRANSFER_MS + 300); s = await sim.must('gui', { type: 'tick' });
   assert.deepEqual(s.draft!.pos, { pack: 1, pick: 2 });
   s = await sim.must('gui', { type: 'hostSkipDraft', scope: 'pack' });
   sim.wait(500); s = await sim.must('gui', { type: 'tick' });

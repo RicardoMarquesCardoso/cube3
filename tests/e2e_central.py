@@ -70,7 +70,7 @@ with sync_playwright() as pw:
     wait_text(tv, 'SUBJECTS ROUTED TO LOBBY', 10000)
     assert tv.locator('svg.tv-qr').count() == 1 and 'SCAN TO JOIN' in tv.locator('.tv-main').inner_text()
     tv.screenshot(path=f'{SHOTS}/tv-02-lobby.png')
-    tv.get_by_role('button', name='Enable sound').click()
+    tv.mouse.click(5, 5)  # first click unlocks audio (sound and voice are on by default since cca6f11)
     # THE CUBE: the narrator strip says its first line when the TV links, typed in light red
     # (no narrator on the lobby screen since 8d8000a: the first line shows once the election starts)
     heard = []
@@ -101,7 +101,7 @@ with sync_playwright() as pw:
     wait_text(tv, 'SELECTED:'); time.sleep(0.5); tv.screenshot(path=f'{SHOTS}/tv-03-vote.png')
     act(phone, {'type': 'toFormatVote'}); vote('champions')
     act(phone, {'type': 'toSeating'})
-    wait_text(tv, 'SEATING IS FINAL'); time.sleep(3); narr('seating'); tv.screenshot(path=f'{SHOTS}/tv-04-seating.png')
+    wait_text(tv, 'PACK 1 PASSES'); time.sleep(3); narr('seating'); tv.screenshot(path=f'{SHOTS}/tv-04-seating.png'); tv.set_viewport_size({'width': 1896, 'height': 870}); time.sleep(.6); tv.screenshot(path=f'{SHOTS}/tv-04-seating-short.png'); tv.set_viewport_size({'width': 1920, 'height': 1080})
     act(phone, {'type': 'beginDraft'})
     time.sleep(2.5); act(phone, {'type': 'confirmPick'}) if not state(phone)['draft']['confirmed'].get('gui') else None
     wait_text(tv, 'PACK 1/3'); time.sleep(1)
@@ -109,6 +109,8 @@ with sync_playwright() as pw:
         if 'left' in (narr('draft') or ''): break
         time.sleep(0.5)
     time.sleep(2.5); tv.screenshot(path=f'{SHOTS}/tv-05-draft.png')
+    tv.set_viewport_size({'width': 1896, 'height': 870}); time.sleep(.6); tv.screenshot(path=f'{SHOTS}/tv-05-draft-short.png')
+    tv.evaluate("document.querySelector('.tv-drs').classList.replace('calm','crit')"); tv.screenshot(path=f'{SHOTS}/tv-05-draft-short-crit.png'); tv.set_viewport_size({'width': 1920, 'height': 1080})
     assert any('left' in h for h in heard), heard
     act(phone, {'type': 'hostSkipDraft', 'scope': 'draft'})
     wait_text(tv, 'DECKBUILDING · NO TIME LIMIT'); time.sleep(4); narr('deck'); tv.screenshot(path=f'{SHOTS}/tv-06-deckbuilding.png')
