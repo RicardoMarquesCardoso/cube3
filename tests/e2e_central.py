@@ -167,7 +167,7 @@ with sync_playwright() as pw:
         s = act(phone, {'type': 'nextRound'})
         if s['phase'] != 'league': break
     if state(phone)['phase'] == 'ko':   # bots vote at random: plain swiss has no knockout
-        wait_text(tv, ' REMAIN', 10000)
+        wait_text(tv, ' REMAIN', 30000)   # the closing line holds the deckbuilding screen (up to 20 s)
         time.sleep(8); tv.screenshot(path=f'{SHOTS}/tv-08-knockout.png')
     assert 'COMMENTARY' in tv.locator('.tv-ticker').inner_text(), tv.locator('.tv-ticker').inner_text()
     for _ in range(20):
