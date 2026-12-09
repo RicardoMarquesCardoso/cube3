@@ -105,13 +105,13 @@ with sync_playwright() as pw:
     act(phone, {'type': 'beginDraft'})
     time.sleep(2.5); act(phone, {'type': 'confirmPick'}) if not state(phone)['draft']['confirmed'].get('gui') else None
     wait_text(tv, 'PACK 1/3'); time.sleep(1)
-    for _ in range(160):   # the recorded opening (four clips, ~21 s) plays first, then the draft intro
-        if 'PASS LEFT' in (narr('draft') or ''): break
+    for _ in range(220):   # the recorded opening (~21 s), the draft intro (~18 s), then the first pass
+        if 'to the left' in (narr('draft') or ''): break
         time.sleep(0.5)
     time.sleep(2.5); tv.screenshot(path=f'{SHOTS}/tv-05-draft.png')
     tv.set_viewport_size({'width': 1896, 'height': 870}); time.sleep(.6); tv.screenshot(path=f'{SHOTS}/tv-05-draft-short.png')
     tv.evaluate("document.querySelector('.tv-drs').classList.replace('calm','crit')"); tv.screenshot(path=f'{SHOTS}/tv-05-draft-short-crit.png'); tv.set_viewport_size({'width': 1920, 'height': 1080})
-    assert any('PASS LEFT' in h for h in heard), heard
+    assert any('to the left' in h for h in heard), heard
     act(phone, {'type': 'hostSkipDraft', 'scope': 'draft'})
     wait_text(tv, 'DECKBUILDING · NO TIME LIMIT'); time.sleep(4); narr('deck'); tv.screenshot(path=f'{SHOTS}/tv-06-deckbuilding.png')
     act(phone, {'type': 'deckReady', 'ready': True})

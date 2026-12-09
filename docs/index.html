@@ -522,7 +522,8 @@ p.typed{display:grid}p.typed>span{grid-area:1/1}p.typed>.gh{visibility:hidden}
 .tv-drs.warn .tv-dr-timer{font-size:min(21.9vw,58cqh)}
 .tv-drs.crit .tv-dr-timer,.tv-drs.exp .tv-dr-timer{font-size:min(24.5vw,62cqh)}
 /* voice meter in the narrator bubble (recordings only, 09/12): who/what is being announced */
-.tv-narr p.tv-narr-cap{display:flex;align-items:center;gap:1vw;font-family:ui-monospace,Menlo,monospace;font-size:1.5vw;letter-spacing:.14em;color:#FFE1E1}
+.tv-narr p.tv-narr-cap{display:flex;align-items:center;gap:1vw;-webkit-line-clamp:unset;overflow:visible}
+.tv-narr-txt{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-width:0}
 .tv-vu{display:inline-flex;align-items:center;gap:.22vw;height:1.8vw}
 .tv-vu i{width:.32vw;height:30%;background:#FF2D2D;border-radius:.1vw;opacity:.6}
 .tv-vu.on i{animation:tvvu .9s ease-in-out infinite}
@@ -546,7 +547,7 @@ p.typed{display:grid}p.typed>span{grid-area:1/1}p.typed>.gh{visibility:hidden}
 <script src="x3-lagrifa.js"></script>
 <script src="x3-marcelo.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js" crossorigin="anonymous"></script>
-<script src="app.js?v=c209d739bc"></script>
+<script src="app.js?v=275da1f208"></script>
 <script src="x3-avatars.js"></script>
 <script src="x3-quotes.js"></script>
 </body>

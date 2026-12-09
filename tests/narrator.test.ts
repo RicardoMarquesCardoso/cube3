@@ -60,7 +60,10 @@ test('voice: a whole 8-player event announces each moment once, in order', async
   const once = (c: string) => ids.filter((x) => x === c).length;
   for (const c of ['PROTOCOL_OPEN', 'SEATING', 'DRAFT_START', 'BOOSTER_2', 'BOOSTER_3', 'DRAFT_COMPLETE', 'PLAY_START', 'CUT', 'SEMIFINAL_START', 'FINAL_START', 'PROTOCOL_END']) assert.equal(once(c), 1, c);
   // the draft speaks at the start of each booster (with the direction), never on every pass
-  assert.deepEqual(cues.filter((c) => c.then).map((c) => c.then), ['PASS_LEFT', 'PASS_RIGHT', 'PASS_LEFT']);
+  assert.deepEqual(ids.filter((c) => c.startsWith('PASS_')), ['PASS_LEFT', 'PASS_RIGHT', 'PASS_LEFT']);
+  // the pass line comes after its booster opens (on the first pass), never before
+  const passes = ids.flatMap((c, i) => (c.startsWith('PASS_') ? [i] : []));
+  assert.ok(ids.indexOf('DRAFT_START') < passes[0] && passes[0] < ids.indexOf('BOOSTER_2') && ids.indexOf('BOOSTER_2') < passes[1] && passes[1] < ids.indexOf('BOOSTER_3') && ids.indexOf('BOOSTER_3') < passes[2]);
   const order = ['PROTOCOL_OPEN', 'SEATING', 'DRAFT_START', 'DRAFT_COMPLETE', 'PLAY_START', 'CUT', 'SEMIFINAL_START', 'FINAL_START', 'PROTOCOL_END'].map((c) => ids.indexOf(c));
   assert.deepEqual(order, [...order].sort((a, b) => a - b));
   // only one line per league result: never an ordinary result and a special one for the same match
@@ -112,20 +115,59 @@ test('pick timeout: one player late — 3 s, then name + line, once per booster;
 test('names: by player id; a player without a recording gets the line alone', () => {
   const h: History = {};
   const c = { key: 'k', cue: 'KO_ELIMINATED', prio: 3 as const, at: 0 };
-  assert.deepEqual(render({ ...c, player: 'marques' }, seeded(2), h).clips, ['name_marques', 'ko_eliminated_01']);
-  assert.deepEqual(render({ ...c, key: 'k2', player: 'bot2' }, seeded(2), h).clips, ['ko_eliminated_01'], 'no recording: not blocked');
+  const m = render({ ...c, player: 'marques' }, seeded(2), h);
+  assert.equal(m.clips[0], 'name_marques'); assert.match(m.clips[1], /^(ko_eliminated_01|elimination_0[1-5])$/); assert.equal(m.clips.length, 2);
+  assert.equal(m.parts.length, 1, 'name and line: one subtitle'); assert.match(m.caption, /^Marquês\. /);
+  const b = render({ ...c, key: 'k2', player: 'bot2' }, seeded(2), h).clips;
+  assert.equal(b.length, 1); assert.match(b[0], /^(ko_eliminated_01|elimination_0[1-5])$/, 'no recording: not blocked');
   const draw = render({ key: 'd', cue: 'RESULT_DRAW', prio: 1, at: 0 }, seeded(2), h);
   assert.deepEqual(draw.clips, ['result_draw_01'], 'no name when the line is not about one player');
 });
 
-test('sequences: opening, draft intro + direction, booster change + direction', () => {
+test('sequences: opening, draft intro, booster change; subtitles are the recordings\' words', () => {
   const h: History = {}, r = seeded(3);
-  assert.deepEqual(render({ key: 'o', cue: 'PROTOCOL_OPEN', prio: 3, at: 0 }, r, h).clips, ['all_players_ready', 'tournament_start', 'tournament_welcome', 'tournament_purpose']);
-  const d = render({ key: 'd', cue: 'DRAFT_START', prio: 3, at: 0, then: 'PASS_LEFT' }, r, h).clips;
-  assert.deepEqual(d.slice(0, 3), ['draft_format', 'draft_rules', 'draft_start']); assert.match(d[3], /^pass_left_0[1-4]$/);
-  const b = render({ key: 'b', cue: 'BOOSTER_2', prio: 3, at: 0, then: 'PASS_RIGHT' }, r, h).clips;
-  assert.match(b[0], /^pack_complete_0[123]$/); assert.equal(b[1], 'booster_2_01'); assert.match(b[2], /^pass_right_0[1-4]$/);
-  assert.ok(lengthMs(b) > 10000);
+  const o = render({ key: 'o', cue: 'PROTOCOL_OPEN', prio: 3, at: 0 }, r, h);
+  assert.deepEqual(o.clips, ['all_players_ready', 'tournament_welcome', 'tournament_purpose', 'tournament_start']);
+  assert.equal(o.parts.length, 4); assert.equal(o.parts[3].text, 'Very well. Let us begin. I do hope you have something worth observing.');
+  assert.deepEqual(render({ key: 'd', cue: 'DRAFT_START', prio: 3, at: 0 }, r, h).clips, ['draft_format', 'draft_rules', 'draft_start']);
+  const b = render({ key: 'b', cue: 'BOOSTER_2', prio: 3, at: 0 }, r, h).clips;
+  assert.match(b[0], /^pack_complete_0[123]$/); assert.equal(b[1], 'booster_2_01');
+  for (const c of CLIPS) assert.ok(c.text.length > 2, c.id);
+  assert.equal(CLIP.pass_left_01.text.includes('to the left'), true);
+  assert.equal(CLIP.pass_right_01.text.includes('to the right'), true);
+});
+
+test('draft: the pass line on the first pass of each booster; a forced pick is an automatic selection, name first', () => {
+  const p1 = { ...draftState({ gui: true, zeca: true, lomba: true }, 1) };
+  const moved = { ...draftState({ gui: true, zeca: true, lomba: true, miguel: true }, 1) }; moved.draft = { ...moved.draft!, transferUntil: T + 5000 };
+  assert.deepEqual(cuesFor(p1, moved, T + 60000).map((c) => c.cue), ['PASS_LEFT']);
+  const p2 = draftState({ gui: true, zeca: true, lomba: true }, 2), m2 = draftState({ gui: true, zeca: true, lomba: true, miguel: true }, 2); m2.draft = { ...m2.draft!, transferUntil: T + 5000 };
+  assert.deepEqual(cuesFor(p2, m2, T + 60000).map((c) => c.cue), [], 'later passes are silent');
+  // the operator forces miguel's late pick
+  const f = draftState({ gui: true, zeca: true, lomba: true, miguel: true }, 2); f.draft = { ...f.draft!, transferUntil: T + 140000 };
+  f.log = ['ALL INPUTS RECEIVED. TRANSFER LEFT', 'OPERATOR OVERRIDE — MIGUEL INPUT FORCED'];
+  const cs = cuesFor(p2, f, T + 140000);
+  assert.deepEqual(cs.map((c) => c.cue), ['TIMEOUT'], 'no "all selections" line after a forced pick');
+  const sp = render(cs[0], seeded(4), {});
+  assert.equal(sp.clips[0], 'name_miguel'); assert.match(sp.clips[1], /^timeout_0[123]$/);
+  assert.match(sp.caption, /^Miguel\. /);
+});
+
+test('elimination brackets: round starts, semifinals with four left, final; varied eliminations', async () => {
+  for (const [f, n] of [['single_elim', 8], ['double_elim', 6], ['double_elim', 8]] as const) {
+    const cues = watch(await fullEvent(n, f, true)), ids = cues.map((c) => c.cue);
+    const at = (c: string) => ids.indexOf(c);
+    assert.ok(at('MATCH_START') > at('PLAY_START'), `${f}: ${ids.join(' ')}`);
+    assert.ok(at('FINAL_START') > at('MATCH_START'));
+    assert.ok(ids.includes('CHAMPION') || ids.includes('CHAMPION_UPSET'));
+    if (f === 'single_elim') { assert.ok(at('SEMIFINAL_START') > at('MATCH_START') && at('SEMIFINAL_START') < at('FINAL_START'), ids.join(' ')); assert.ok(!ids.includes('FEW_REMAINING')); }
+    else { assert.equal(ids.filter((c) => c === 'FEW_REMAINING').length, n > 4 ? 1 : 0, ids.join(' ')); assert.ok(!ids.includes('SEMIFINAL_START')); }
+    assert.ok(!ids.includes('CUT'));
+    assert.equal(ids.filter((c) => c === 'KO_ELIMINATED').length, n - 2, 'everyone out but the finalists, once each');
+    const h: History = {};
+    const lines = cues.filter((c) => c.cue === 'KO_ELIMINATED').map((c) => render(c, seeded(5), h).clips[1]);
+    assert.equal(new Set(lines).size, Math.min(lines.length, 6), 'a different line for each elimination');
+  }
 });
 
 test('variants: no repeat until every variant was said', () => {
@@ -144,4 +186,18 @@ test('queue: one at a time, priority first, low ones only after a long silence, 
   assert.equal(nextFrom([line('low', 1, 9000)], 10000, 0).line, null, 'a low one needs 20 s of silence');
   assert.equal(nextFrom([line('low', 1, 25000)], 30000, 0).line?.key, 'low');
   assert.deepEqual(nextFrom([line('low', 1, 0)], 30000, never).rest, [], 'stale dropped');
+});
+
+test('sudden death: only where the loser is out, once per stage of the bracket — never a row of the same recording', async () => {
+  for (const f of ['double_elim', 'single_elim']) {
+    const cues = watch(await fullEvent(6, f, true));
+    const sd = cues.filter((c) => c.cue === 'SUDDEN_DEATH').map((c) => c.key);
+    assert.equal(new Set(sd).size, sd.length);
+    assert.ok(sd.length <= 6, `${f}: ${sd.join(' ')}`);
+    if (f === 'double_elim') assert.ok(!sd.some((k) => /^sd:w/.test(k)), 'an upper-bracket loser is not out: no sudden death');
+    // never the same recording twice in a row
+    const ids = cues.map((c) => c.cue);
+    for (let i = 1; i < ids.length; i++) assert.ok(!(ids[i] === 'SUDDEN_DEATH' && ids[i - 1] === 'SUDDEN_DEATH'), `${f}: ${ids.join(' ')}`);
+    assert.ok(ids.includes('CHAMPION') || ids.includes('CHAMPION_UPSET'));
+  }
 });

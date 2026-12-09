@@ -1,6 +1,6 @@
 // THE CUBE on the TV: watches the event, queues its announcements and plays the owner's recordings
 // (public/voice/<id>.mp3) one at a time — nothing is synthesised. While a recording plays, the bubble shows
-// who and what it is about, with a voice meter (the recordings have no transcript yet).
+// its words (the owner's script, voice/voices.csv), with a voice meter.
 import { useEffect, useRef, useState } from 'react';
 import type { EventState } from '../shared/engine';
 import { cuesFor, render, nextFrom, stillDue, lengthMs, History, Spoken } from '../shared/narrator';
@@ -81,15 +81,19 @@ export function useNarrator(state: EventState | null, now: number, audible: bool
     busy.current = true;
     const t0 = Date.now(), n0 = now;
     void (async () => {
-      setCur({ caption: line.caption, ended: null });
-      if (audible) {
-        const have = await installed();
-        for (const [i, id] of line.clips.entries()) {
-          if (!have.has(id)) { console.warn('voice: not installed', id); continue; }
-          await playClip(id);
-          if (i < line.clips.length - 1) await wait(250);
-        }
-      } else await wait(Math.max(2000, lengthMs(line.clips)));
+      // subtitles in step with the voice: each part (a name joined to its line) shows while it plays
+      const have = audible ? await installed() : null;
+      for (const [pi, part] of line.parts.entries()) {
+        setCur({ caption: part.text, ended: null });
+        if (have) {
+          for (const [i, id] of part.clips.entries()) {
+            if (!have.has(id)) { console.warn('voice: not installed', id); continue; }
+            await playClip(id);
+            if (i < part.clips.length - 1) await wait(120); // name → line: one sentence
+          }
+          if (pi < line.parts.length - 1) await wait(300);
+        } else await wait(Math.max(2000, lengthMs(part.clips)));
+      }
       const t = Date.now();
       lastEnd.current = n0 + (t - t0); busy.current = false;
       setCur((c) => (c ? { ...c, ended: t } : c));
@@ -101,7 +105,7 @@ export function useNarrator(state: EventState | null, now: number, audible: bool
   return { caption: cur.caption, speaking: !cur.ended };
 }
 
-/** The narrator bubble: appears while THE CUBE speaks, with a voice meter and who/what it is about. */
+/** The narrator bubble: appears while THE CUBE speaks, with a voice meter and the words being said. */
 export function NarratorStrip({ view }: { view: NarratorView | null }) {
   const last = useRef<NarratorView | null>(null);
   if (view) last.current = view;
@@ -111,7 +115,7 @@ export function NarratorStrip({ view }: { view: NarratorView | null }) {
       <div className="tv-eye" aria-hidden="true"><svg viewBox="0 0 26 12"><path d="M1 6 Q13 -2 25 6 Q13 14 1 6 Z" /><rect x="11" y="3" width="4" height="6" /></svg></div>
       <div className="tv-narr-body">
         <small>▸ TX // THE CUBE</small>
-        {v && <p className="tv-narr-cap"><span className={`tv-vu ${view?.speaking ? 'on' : ''}`} aria-hidden="true"><i /><i /><i /><i /><i /><i /><i /></span>{v.caption}</p>}
+        {v && <p className="tv-narr-cap"><span className={`tv-vu ${view?.speaking ? 'on' : ''}`} aria-hidden="true"><i /><i /><i /><i /><i /><i /><i /></span><span className="tv-narr-txt">{v.caption}</span></p>}
       </div>
     </div>
   );

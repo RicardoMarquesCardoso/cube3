@@ -10,6 +10,7 @@ import type { KoMatch } from '../domain/knockout';
 import { koAll, rankRows, koLoserOut, isLastMatch } from './engine';
 import { commentary } from './commentary';
 import { passDirection } from '../domain/draft';
+import { deLoserOut } from '../domain/double';
 import { nameOf } from '../domain/profiles';
 import { CLIP } from './voice';
 
@@ -18,7 +19,7 @@ export const PRIO_NAME: Record<Prio, string> = { 1: 'LOW', 2: 'NORMAL', 3: 'HIGH
 
 export interface EventDef {
   id: string; prio: Prio; when: string;
-  /** shown on the TV while it plays (the recordings have no transcript yet) */ label: string;
+  /** short name of the moment (docs and tests; the TV shows the recordings' words) */ label: string;
   /** the player's name recording is said first */ name?: boolean;
   /** the recordings that can be said: each variant is a sequence of clip ids, played in order */ variants: string[][];
 }
@@ -30,30 +31,32 @@ const nn = (k: number) => String(k).padStart(2, '0');
 export const EVENTS: EventDef[] = [
   { id: 'SYSTEM_ONLINE', prio: 2, label: 'SYSTEM ONLINE', when: 'The TV links to the event.', variants: [['system_online']] },
   { id: 'PROTOCOL_OPEN', prio: 3, label: 'PROTOCOL OPEN', when: 'The operator starts the election: every player is in (the lobby closes).',
-    variants: [['all_players_ready', 'tournament_start', 'tournament_welcome', 'tournament_purpose']] },
+    variants: [['all_players_ready', 'tournament_welcome', 'tournament_purpose', 'tournament_start']] },
   { id: 'VOTE_RUNOFF', prio: 2, label: 'TIED VOTE · RUNOFF', when: 'An election (cube or format) is tied: runoff with the tied options.', variants: one('vote_runoff_01') },
   { id: 'CUBE_DECIDES', prio: 3, label: 'THE CUBE DECIDES', when: 'The runoff is tied too: the Cube decides.', variants: one('cube_decides_01') },
-  { id: 'VOTE_DONE', prio: 2, label: 'VOTE CLOSED', when: 'An election (cube or format) is decided by the players, without a tie.', variants: one('vote_done_01') },
+  { id: 'VOTE_DONE', prio: 2, label: 'VOTE CLOSED', when: 'The cube election is decided by the players, without a tie (the format election has FORMAT_SET).', variants: one('vote_done_01') },
   { id: 'FORMAT_SET', prio: 2, label: 'FORMAT SET', when: 'The tournament format is decided (vote, the Cube, or the only one available).', variants: one('format_set_01') },
   { id: 'SEATING', prio: 2, label: 'SEATING', when: 'The seats are drawn.', variants: one('seating_01') },
-  { id: 'DRAFT_START', prio: 3, label: 'DRAFT · BOOSTER 1', when: 'Booster 1 opens. Then the direction (PASS_LEFT / PASS_RIGHT).',
+  { id: 'DRAFT_START', prio: 3, label: 'DRAFT · BOOSTER 1', when: 'Booster 1 opens, before the first pick.',
     variants: [['draft_format', 'draft_rules', 'draft_start']] },
-  { id: 'BOOSTER_2', prio: 3, label: 'BOOSTER 2', when: 'Booster 1 is finished and booster 2 opens, before the first pass. Then the direction.',
+  { id: 'BOOSTER_2', prio: 3, label: 'BOOSTER 2', when: 'Booster 1 is finished and booster 2 opens, before its first pick.',
     variants: seq(3, (k) => [`pack_complete_${nn(k)}`, 'booster_2_01']) },
-  { id: 'BOOSTER_3', prio: 3, label: 'BOOSTER 3', when: 'Booster 2 is finished and booster 3 opens, before the first pass. Then the direction.',
+  { id: 'BOOSTER_3', prio: 3, label: 'BOOSTER 3', when: 'Booster 2 is finished and booster 3 opens, before its first pick.',
     variants: seq(3, (k) => [`pack_complete_${nn(k)}`, 'booster_3_01']) },
-  { id: 'PASS_LEFT', prio: 3, label: 'PASS LEFT', when: 'Right after the booster announcement, when that booster passes to the left.', variants: seq(4, (k) => [`pass_left_${nn(k)}`]) },
-  { id: 'PASS_RIGHT', prio: 3, label: 'PASS RIGHT', when: 'Right after the booster announcement, when that booster passes to the right.', variants: seq(4, (k) => [`pass_right_${nn(k)}`]) },
+  { id: 'PASS_LEFT', prio: 3, label: 'PASS LEFT', when: 'The first pass of a booster that goes left: the table has made pick 1 and the packs move ("…Pass your packs to the left.").', variants: seq(4, (k) => [`pass_left_${nn(k)}`]) },
+  { id: 'PASS_RIGHT', prio: 3, label: 'PASS RIGHT', when: 'The first pass of a booster that goes right: the table has made pick 1 and the packs move.', variants: seq(4, (k) => [`pass_right_${nn(k)}`]) },
   { id: 'PICK_TIMEOUT', prio: 3, name: true, label: 'PICK TIMEOUT', when: 'Pick timer over and exactly one player has not picked; still not picked 3 s later. Name first. Once per player per booster; cancelled if they pick before it plays.',
     variants: one('pick_timeout_01', 'pick_timeout_02', 'pick_timeout_03') },
+  { id: 'TIMEOUT', prio: 2, name: true, label: 'AUTOMATIC SELECTION', when: 'The operator forces a player\'s pick ("An automatic selection has been made on your behalf"). Name first.',
+    variants: seq(3, (k) => [`timeout_${nn(k)}`]) },
   { id: 'GROUP_SLOW', prio: 1, label: 'SLOW TABLE', when: 'Pick timer over and half the table or more has not picked, 5 s later. Once per booster.', variants: seq(5, (k) => [`group_slow_${nn(k)}`]) },
-  { id: 'ALL_SELECTIONS', prio: 1, label: 'ALL SELECTIONS COMPLETE', when: 'The table finally completes a pick that ran 3 s or more past the timer (after a timeout or slow-table call). Once per booster.',
+  { id: 'ALL_SELECTIONS', prio: 1, label: 'ALL SELECTIONS COMPLETE', when: 'The table finally completes, without a forced pick, a pick that ran 3 s or more past the timer. Once per booster; not on pick 1 (the pass line speaks then).',
     variants: seq(3, (k) => [`all_selections_complete_${nn(k)}`]) },
   { id: 'DRAFT_COMPLETE', prio: 3, label: 'DRAFT COMPLETE', when: 'The last pick is done: deckbuilding starts.', variants: [['draft_complete', 'deckbuilding_available']] },
   { id: 'PLAY_START', prio: 2, label: 'DECKS LOCKED', when: 'Every deck is ready: the first round is paired.', variants: seq(3, (k) => ['decks_locked', `matches_assigned_${nn(k)}`]) },
   { id: 'ROUND_START', prio: 2, label: 'NEW ROUND', when: 'A new league/Swiss round is paired (from round 2).', variants: seq(3, (k) => [`new_round_${nn(k)}`, `matches_assigned_${nn(k)}`]) },
-  { id: 'MATCH_START', prio: 1, label: 'MATCHES UNDERWAY', when: 'The first START of a league/Swiss round.', variants: seq(3, (k) => [`match_start_${nn(k)}`]) },
-  { id: 'RESULT', prio: 1, name: true, label: 'RESULT', when: 'League match confirmed, ordinary win (winner\'s name first). At most one ordinary result (win or draw) per round.', variants: seq(3, (k) => [`result_${nn(k)}`]) },
+  { id: 'MATCH_START', prio: 1, label: 'MATCHES UNDERWAY', when: 'The first START of a league/Swiss round, or of the first round of an elimination bracket.', variants: seq(3, (k) => [`match_start_${nn(k)}`]) },
+  { id: 'RESULT', prio: 1, label: 'RESULTS', when: 'League match confirmed, ordinary win ("Results registered…": about the round, no name). At most one ordinary result (win or draw) per round.', variants: seq(3, (k) => [`result_${nn(k)}`]) },
   { id: 'RESULT_UPSET', prio: 2, name: true, label: 'UPSET', when: 'League match confirmed: the winner had 3+ points fewer before it (winner\'s name first).', variants: one('result_upset_01') },
   { id: 'RESULT_COMEBACK', prio: 2, name: true, label: 'COMEBACK', when: 'League match confirmed: the winner lost game 1 (winner\'s name first).', variants: one('result_comeback_01') },
   { id: 'RESULT_EDGE', prio: 2, name: true, label: 'ON THE EDGE', when: 'League match confirmed: the winner finished on 3 life or less (winner\'s name first).', variants: one('result_edge_01') },
@@ -62,12 +65,15 @@ export const EVENTS: EventDef[] = [
   { id: 'QUALIFIED', prio: 2, name: true, label: 'QUALIFIED', when: 'A player becomes mathematically sure of the cut (name first).', variants: one('qualified_01') },
   { id: 'ELIMINATED_MATH', prio: 2, name: true, label: 'OUT OF CONTENTION', when: 'A player can no longer make the cut (name first).', variants: one('eliminated_math_01') },
   { id: 'TIEBREAK', prio: 3, label: 'TIEBREAK', when: 'A shared place crosses the cut: tiebreak match.', variants: one('tiebreak_01') },
-  { id: 'CUT', prio: 3, label: 'THE CUT', when: 'The league closes into the semifinals: the others are out.',
-    variants: seq(5, (k) => [`elimination_${nn(k)}`, `few_remaining_${nn(((k - 1) % 3) + 1)}`]) },
-  { id: 'SEMIFINAL_START', prio: 3, label: 'SEMIFINALS', when: 'The first START of a semifinal.', variants: seq(3, (k) => [`semifinal_${nn(k)}`]) },
+  { id: 'CUT', prio: 3, label: 'THE CUT', when: 'The league closes into the semifinals: the others are out ("The weaker specimens have been filtered out").',
+    variants: seq(3, (k) => [`few_remaining_${nn(k)}`]) },
+  { id: 'BRACKET_ROUND', prio: 1, label: 'NEW ROUND', when: 'Elimination bracket: the first START of a later round (not the semifinals or the final; in double elimination only the upper rounds).', variants: seq(3, (k) => [`new_round_${nn(k)}`]) },
+  { id: 'FEW_REMAINING', prio: 2, label: 'FOUR REMAIN', when: 'Double elimination: only four players are still in.', variants: seq(3, (k) => [`few_remaining_${nn(k)}`]) },
+  { id: 'SEMIFINAL_START', prio: 3, label: 'SEMIFINALS', when: 'The first START of a semifinal (league formats, or the single-elimination semifinals: four remain).', variants: seq(3, (k) => [`semifinal_${nn(k)}`]) },
   { id: 'FINAL_START', prio: 3, label: 'THE FINAL', when: 'START of the final.', variants: seq(4, (k) => [`final_${nn(k)}`]) },
-  { id: 'SUDDEN_DEATH', prio: 3, label: 'SUDDEN DEATH', when: 'A knockout match reaches 1–1: game 3.', variants: one('sudden_death_01') },
-  { id: 'KO_ELIMINATED', prio: 3, name: true, label: 'ELIMINATED', when: 'A player loses a knockout or tiebreak match and is out (name first).', variants: one('ko_eliminated_01') },
+  { id: 'SUDDEN_DEATH', prio: 3, label: 'SUDDEN DEATH', when: 'A knockout match where the loser is out reaches 1–1 (game 3); once per stage of the bracket, not if the match is already over.', variants: one('sudden_death_01') },
+  { id: 'KO_ELIMINATED', prio: 3, name: true, label: 'ELIMINATED', when: 'A player loses a knockout or tiebreak match and is out (name first).',
+    variants: [['ko_eliminated_01'], ...seq(5, (k) => [`elimination_${nn(k)}`])] },
   { id: 'CHAMPION', prio: 4, name: true, label: 'CHAMPION', when: 'Champion who was the favourite: 1st in the league or seed 1 (name first).', variants: seq(4, (k) => [`winner_${nn(k)}`]) },
   { id: 'CHAMPION_UPSET', prio: 4, name: true, label: 'CHAMPION', when: 'Champion who was not the favourite (name first).', variants: one('champion_upset_01') },
   { id: 'PROTOCOL_END', prio: 2, label: 'PROTOCOL COMPLETE', when: 'Right after the champion.', variants: seq(3, (k) => [`tournament_end_${nn(k)}`]) },
@@ -79,8 +85,8 @@ export const NAME_CLIPS: Record<string, string> = {
   gui: 'name_gui', zeca: 'name_zeca', lomba: 'name_lomba', miguel: 'name_miguel', camelo: 'name_camelo',
   afonso: 'name_afonso', marques: 'name_marques', lagrifa: 'name_lagrifa', marcelo: 'name_marcelo', fantasma: 'name_fantasma',
 };
-/** Recordings installed but not tied to any moment (waiting for the owner's decision). */
-export const UNASSIGNED = ['timeout_01', 'timeout_02', 'timeout_03'];
+/** Recordings installed but not tied to any moment. */
+export const UNASSIGNED: string[] = [];
 
 // ───────── announcements: what is due between two states ─────────
 export interface Cue {
@@ -102,6 +108,18 @@ function favourite(s: EventState, champ: string): boolean {
   if (f) return (f.a === champ ? f.seedA : f.seedB) === 1;
   return true;
 }
+/** Players still in an elimination bracket: the entrants minus those whose loss put them out. */
+function alive(s: EventState): number {
+  const k = s.ko; if (!k) return 0;
+  const n = (k.de?.seeds ?? k.el?.seeds ?? []).filter(Boolean).length;
+  return n - koAll(k).filter((m) => m.status === 'completed' && winnerOf(m) && koLoserOut(s, m)).length;
+}
+/** Log lines added between two states (the log keeps the last six, newest first). */
+function newLog(prev: EventState, next: EventState): string[] {
+  if (!prev.log.length) return next.log;
+  const i = next.log.indexOf(prev.log[0]);
+  return i < 0 ? next.log : next.log.slice(0, i);
+}
 const dir = (pack: number) => (passDirection(pack) === 'left' ? 'PASS_LEFT' : 'PASS_RIGHT');
 
 /**
@@ -122,18 +140,25 @@ export function cuesFor(prev: EventState | null, next: EventState, now: number):
     const same = pv && pv.kind === v.kind && pv.round === v.round;
     if (v.round > 1 && v.phase === 'open' && !(same && pv!.phase === 'open')) add(`vote:${v.kind}:runoff`, 'VOTE_RUNOFF');
     if (v.phase === 'decide' && !(same && pv!.phase === 'decide')) add(`vote:${v.kind}:decide`, 'CUBE_DECIDES');
-    if (v.phase === 'done' && v.by === 'subjects' && !(same && pv!.phase === 'done')) add(`vote:${v.kind}:done`, 'VOTE_DONE');
+    if (v.kind === 'cube' && v.phase === 'done' && v.by === 'subjects' && !(same && pv!.phase === 'done')) add(`vote:${v.kind}:done`, 'VOTE_DONE');
   }
   if (!prev.format && next.format) add('format', 'FORMAT_SET');
   if (ph('seating')) add('seating', 'SEATING');
 
   // draft
   const d = next.draft, pd = prev.draft;
-  if (ph('draft') && d) add('pack:1', 'DRAFT_START', { then: dir(1) });
-  if (next.phase === 'draft' && d && pd && d.pos.pack > pd.pos.pack) add(`pack:${d.pos.pack}`, d.pos.pack >= 3 ? 'BOOSTER_3' : 'BOOSTER_2', { then: dir(d.pos.pack) });
-  // a pick that ran 3 s or more past the timer is finally complete
-  if (pd && prev.phase === 'draft' && d && (d.pos.pack !== pd.pos.pack || d.pos.pick !== pd.pos.pick) && !pd.transferUntil && now - pd.deadline >= 3000)
-    add(`all:${pd.pos.pack}`, 'ALL_SELECTIONS');
+  if (ph('draft') && d) add('pack:1', 'DRAFT_START');
+  if (next.phase === 'draft' && d && pd && d.pos.pack > pd.pos.pack) add(`pack:${d.pos.pack}`, d.pos.pack >= 3 ? 'BOOSTER_3' : 'BOOSTER_2');
+  // the operator forced a player's pick: "An automatic selection has been made on your behalf"
+  const logNew = newLog(prev, next);
+  const forced = logNew.map((l) => /^OPERATOR OVERRIDE — (.+) INPUT FORCED$/.exec(l)?.[1]).filter(Boolean)
+    .map((nm) => next.players.find((p) => nameOf(p) === nm)).filter(Boolean) as string[];
+  if (next.phase === 'draft' && pd) for (const p of forced) add(`forced:${pd.pos.pack}:${pd.pos.pick}:${p}`, 'TIMEOUT', { player: p });
+  // a pick is complete: the packs move (transfer starts), or the TV already sees the next pick
+  if (pd && prev.phase === 'draft' && d && !pd.transferUntil && (d.transferUntil || d.pos.pack !== pd.pos.pack || d.pos.pick !== pd.pos.pick)) {
+    if (pd.pos.pick === 1) add(`pass:${pd.pos.pack}`, dir(pd.pos.pack)); // the first pass of a booster
+    else if (now - pd.deadline >= 3000 && !forced.length) add(`all:${pd.pos.pack}`, 'ALL_SELECTIONS'); // late, but done without help
+  }
   if (next.phase === 'draft' && d && !d.transferUntil && now >= d.deadline) {
     const pending = next.players.filter((p) => !d.confirmed[p]);
     const late = now - d.deadline;
@@ -162,6 +187,20 @@ export function cuesFor(prev: EventState | null, next: EventState, now: number):
     if (sfStarted(next) && !sfStarted(prev)) add('sfstart', 'SEMIFINAL_START');
     if (k.final?.startedAt && !prev.ko?.final?.startedAt) add('fstart', 'FINAL_START');
   }
+  // elimination brackets (single / double): each round speaks at its first START, and when four are left
+  if (k && (k.el || k.de)) {
+    const stage = (key: string) => key.replace(/_\d+$/, '');
+    const startedStages = (s: EventState) => new Set(Object.values(s.ko?.em ?? {}).filter((m) => m.startedAt).map((m) => stage(m.key)));
+    const before = startedStages(prev), nowS = startedStages(next);
+    for (const st of nowS) {
+      if (before.has(st) || st === 'gf2' || (k.de && st.startsWith('l'))) continue; // double: the upper rounds speak, the lower ones run under them
+      const semis = !!k.el && st === `e${k.el.rounds - 1}`;
+      if (semis) add('sfstart', 'SEMIFINAL_START');
+      else if (!before.size) add('mstart:ko', 'MATCH_START');
+      else add(`bstart:${st}`, 'BRACKET_ROUND');
+    }
+    if (k.de && alive(next) <= 4 && alive(prev) > 4) add('few', 'FEW_REMAINING');
+  }
 
   // confirmed results, from the commentary (only what is confirmed)
   const seen = new Set(commentary(prev).map((l) => l.key));
@@ -178,7 +217,8 @@ export function cuesFor(prev: EventState | null, next: EventState, now: number):
         else {
           // one line per result: a special one when there is one (upset > comeback > edge), else the ordinary one
           const c = /^UPSET/.test(l.text) ? 'RESULT_UPSET' : /^COMEBACK/.test(l.text) ? 'RESULT_COMEBACK' : /^ON THE EDGE/.test(l.text) ? 'RESULT_EDGE' : 'RESULT';
-          add(c === 'RESULT' ? `res:${lm.round}` : l.key, c, { player: w });
+          if (c === 'RESULT') add(`res:${lm.round}`, c); // "Results registered…": about the round, no name
+          else add(l.key, c, { player: w });
         }
         continue;
       }
@@ -187,7 +227,14 @@ export function cuesFor(prev: EventState | null, next: EventState, now: number):
     } else if (kind === 'r') add(l.key, 'ROUND_COMPLETE');
     else if (kind === 'in') add(l.key, 'QUALIFIED', { player: ref });
     else if (kind === 'out') add(l.key, 'ELIMINATED_MATH', { player: ref });
-    else if (kind === 'sd') add(l.key, 'SUDDEN_DEATH');
+    else if (kind === 'sd') {
+      // game 3 where the loser is out, said once per stage of the bracket (one recording: never a row of them).
+      // Not when the match is already over in the same update (bots resolve at once): its result speaks instead.
+      const km = koByKey.get(ref);
+      if (!km || km.status === 'completed') continue;
+      const decisive = km.key === 'final' || km.key === 'gf2' || (next.ko?.de ? deLoserOut(km.key) : !km.key.startsWith('po'));
+      if (decisive) add(km.key === 'gf2' ? 'sd:final' : `sd:${km.key.replace(/_?\d+$/, '') || km.key}`, 'SUDDEN_DEATH'); // the grand final and its reset: once
+    }
     else if (l.key === 'champ' && next.champion) {
       add('champ', favourite(next, next.champion) ? 'CHAMPION' : 'CHAMPION_UPSET', { player: next.champion });
       add('end', 'PROTOCOL_END');
@@ -208,8 +255,22 @@ export function stillDue(c: { check?: Cue['check'] }, s: EventState | null): boo
 export interface Spoken {
   key: string; cue: string; prio: Prio; at: number;
   /** recordings to play, in order */ clips: string[];
-  /** what the TV shows while they play */ caption: string;
+  /** what the TV shows: the words of the whole announcement */ caption: string;
+  /** subtitles in step with the voice: one part per recording, a name joined to the line that follows it */
+  parts: { clips: string[]; text: string }[];
   check?: Cue['check'];
+}
+/** The words of a sequence of recordings, a name joined to the line after it ("Miguel. Your hesitation…"). */
+export function subtitles(clips: string[]): { clips: string[]; text: string }[] {
+  const out: { clips: string[]; text: string }[] = [];
+  let carry: string[] = [];
+  for (const id of clips) {
+    if (CLIP[id]?.set === 'name') { carry.push(id); continue; }
+    const ids = [...carry, id]; carry = [];
+    out.push({ clips: ids, text: ids.map((x) => CLIP[x]?.text ?? '').filter(Boolean).join(' ') });
+  }
+  if (carry.length) out.push({ clips: carry, text: carry.map((x) => CLIP[x]?.text ?? '').join(' ') });
+  return out;
 }
 /** history: event id → variant indexes already used (no repeat until every variant was said) */
 export type History = Record<string, number[]>;
@@ -228,8 +289,8 @@ export function render(c: Cue, rng: () => number, h: History): Spoken {
   const clips: string[] = [];
   if (c.player && NAME_CLIPS[c.player]) clips.push(NAME_CLIPS[c.player]);
   for (const id of [c.cue, c.then].filter(Boolean) as string[]) clips.push(...EVENT[id].variants[pickVariant(id, rng, h)]);
-  const caption = [c.player ? nameOf(c.player) : null, EVENT[c.cue].label, c.then ? EVENT[c.then].label : null].filter(Boolean).join(' · ');
-  return { key: c.key, cue: c.cue, prio: c.prio, at: c.at, clips, caption, check: c.check };
+  const parts = subtitles(clips);
+  return { key: c.key, cue: c.cue, prio: c.prio, at: c.at, clips, caption: parts.map((p) => p.text).join(' '), parts, check: c.check };
 }
 /** How long the recordings of an announcement last, in ms. */
 export const lengthMs = (clips: string[]) => clips.reduce((t, id) => t + (CLIP[id]?.s ?? 0) * 1000, 0);

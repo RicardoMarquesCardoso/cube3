@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Sim, seeded } from './helpers';
 import { MemoryStore } from '../server/handler';
 import { ROSTER } from '../src/domain/profiles';
-import type { EventState } from '../src/shared/engine';
+import { koAll, type EventState } from '../src/shared/engine';
 
 /** A store that keeps every committed state, as the TV would see them one by one. */
 class Recorder extends MemoryStore {
@@ -12,7 +12,7 @@ class Recorder extends MemoryStore {
   async commit(...a: Parameters<MemoryStore['commit']>) { const r = await super.commit(...a); if (r) this.seen.push(JSON.parse(JSON.stringify(a[2]))); return r; }
 }
 
-export async function fullEvent(n: number) {
+export async function fullEvent(n: number, format = 'champions', sd = false) {
   const sim = new Sim(); const rec = new Recorder(); sim.store = rec;
   const ps = ROSTER.slice(0, n).map((p) => p.id);
   for (const p of ps) assert.ok((await sim.enter(p)).ok);
@@ -26,7 +26,7 @@ export async function fullEvent(n: number) {
   }
   await sim.must(ps[1], { type: 'toFormatVote' });
   s = await sim.state();
-  for (const p of ps) if (s.vote!.phase === 'open' && !s.vote!.cast[p]) s = await sim.must(p, { type: 'castVote', choice: 'champions' });
+  for (const p of ps) if (s.vote!.phase === 'open' && !s.vote!.cast[p]) s = await sim.must(p, { type: 'castVote', choice: format });
   await sim.must(ps[2], { type: 'toSeating' });
   await sim.must(ps[0], { type: 'beginDraft' });
   for (;;) {
@@ -54,14 +54,14 @@ export async function fullEvent(n: number) {
     }
     await sim.must(ps[0], { type: 'nextRound' });
   }
-  for (let g = 0; g < 40; g++) {
+  for (let g = 0; g < 200; g++) {
     s = await sim.state();
     if (s.phase !== 'ko') break;
     const k = s.ko!;
-    const m = [...Object.values(k.tb ?? {}), k.sf1, k.sf2, k.final].find((x) => x && x.status !== 'completed');
+    const m = koAll(k).find((x) => x && x.a && x.b && x.status !== 'completed' && x.status !== 'pending');
     if (!m) break;
     if (m.status === 'ready') { await sim.must(m.a, { type: 'matchStart', id: m.key }); continue; }
-    for (const w of m.key === 'sf1' ? [m.a, m.b, m.b] : [m.a, m.a]) await sim.must(m.a, { type: 'gameEnd', id: m.key, loser: w === m.a ? m.b : m.a });
+    for (const w of sd || m.key === 'sf1' ? [m.a, m.b, m.b] : [m.a, m.a]) await sim.must(m.a, { type: 'gameEnd', id: m.key, loser: w === m.a ? m.b : m.a });
     await sim.must(m.b, { type: 'matchConfirm', id: m.key });
   }
   return rec.seen;
