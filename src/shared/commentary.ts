@@ -3,12 +3,13 @@
 // Pure: the same state always gives the same lines. Also the end-of-event recap.
 import type { EventState } from './engine';
 import type { KoMatch } from '../domain/knockout';
-import { rankRows, koAll, koLabel } from './engine';
+import { rankRows, koAll, koLabel, koLoserOut, isLastMatch } from './engine';
 import type { Match, Standing } from '../domain/league';
 import { standings } from '../domain/league';
 import { swissStandings } from '../domain/swiss';
 import { advanceOdds } from '../domain/odds';
 import { cutFor } from '../domain/event';
+import { groupTables, GROUP_NAMES } from '../domain/groups';
 import { nameOf } from '../domain/profiles';
 
 export interface Line {
@@ -49,7 +50,9 @@ function matchLine(s: EventState, m: AnyMatch, before: Map<string, number> | nul
   const at = endOf(m), lab = label(s, m), x = score(m), w = winnerOf(m), g = m.games ?? [];
   const key = `m:${idOf(m)}`, sc = `${Math.max(x.a, x.b)}–${Math.min(x.a, x.b)}`;
   if (!w) return { key, at, weight: 2, text: `${lab} // ${nameOf(m.a)} AND ${nameOf(m.b)} SPLIT THE POINTS ${x.a}–${x.b}` };
-  const l = w === m.a ? m.b : m.a, out = isKo(m) && !m.key.startsWith('po') && m.key !== 'final' ? ` ${nameOf(l)} IS ELIMINATED.` : '';
+  const l = w === m.a ? m.b : m.a;
+  const out = !isKo(m) || isLastMatch(s, m) ? '' : koLoserOut(s, m) ? ` ${nameOf(l)} IS ELIMINATED.`
+    : s.ko?.de && m.key === 'final' ? ' ONE LOSS EACH: GRAND FINAL 2.' : s.ko?.de ? ` ${nameOf(l)} DROPS TO THE LOWER BRACKET.` : '';
   const cands: Line[] = [{ key, at, weight: 1, text: `${lab} // ${nameOf(w)} BEATS ${nameOf(l)} ${sc}.${out}` }];
   const last = g[g.length - 1];
   if (g.length === 3 && g[0].winner === l) cands.push({ key, at, weight: 8, text: `COMEBACK // ${nameOf(w)} DROPS GAME 1 AND TAKES ${lab} 2–1 OVER ${nameOf(l)}.${out}` });
@@ -60,7 +63,7 @@ function matchLine(s: EventState, m: AnyMatch, before: Map<string, number> | nul
   if (before) {
     const pw = before.get(w) ?? 0, pl = before.get(l) ?? 0;
     if (pl - pw >= 3) cands.push({ key, at, weight: 6, text: `UPSET // ${nameOf(w)} (${pw} PTS) TAKES DOWN ${nameOf(l)} (${pl} PTS) ${sc}.` });
-  } else if (isKo(m) && !s.ko?.el && !m.key.startsWith('po')) {
+  } else if (isKo(m) && !s.ko?.el && !s.ko?.de && !m.key.startsWith('po')) {
     const sw = w === m.a ? m.seedA : m.seedB, sl = w === m.a ? m.seedB : m.seedA;
     if (sw > sl) cands.push({ key, at, weight: 6, text: `UPSET // SEED #${sw} ${nameOf(w)} KNOCKS OUT SEED #${sl} ${nameOf(l)} ${sc}.` });
   }
@@ -89,6 +92,14 @@ function build(s: EventState): Line[] {
       const ms = L.matches.filter((m) => m.round === r);
       if (!ms.every((m) => m.status === 'completed')) break;
       const at = Math.max(...ms.map(endOf)), t = tableAt(s, r), top = t.filter((x) => x.rank === 1);
+      if (L.kind === 'groups') {
+        const lead = groupTables(L.groups!, L.matches.filter((m) => m.round <= r), nameOf).map((g, i) => {
+          const tp = g.filter((x) => x.rank === 1);
+          return `${GROUP_NAMES[i]}: ${tp.length === 1 ? nameOf(tp[0].id) : tp.map((x) => nameOf(x.id)).join('/')} ${tp[0].points} PTS`;
+        });
+        out.push({ key: `r:${r}`, at: at + 1, weight: 2, text: `GROUP ROUND ${r} CLOSED // ${lead.join(' · ')}` });
+        continue;
+      }
       out.push({ key: `r:${r}`, at: at + 1, weight: 2, text: top.length === 1
         ? `ROUND ${r} CLOSED // ${nameOf(top[0].id)} LEADS ON ${top[0].points} PTS`
         : `ROUND ${r} CLOSED // ${top.map((x) => nameOf(x.id)).join(', ')} SHARE THE LEAD ON ${top[0].points} PTS` });
@@ -119,7 +130,7 @@ function build(s: EventState): Line[] {
   const f = s.ko?.final;
   if (f && f.a && f.b) {
     const prev = koAll(s.ko).filter((m) => m.key !== 'final' && m.status === 'completed').map(endOf);
-    out.push({ key: 'final', at: Math.max(0, ...prev) + 3, weight: 5, text: `THE FINAL IS SET // ${nameOf(f.a)} VS ${nameOf(f.b)}. ONE PLAYER WILL REMAIN.` });
+    out.push({ key: 'final', at: Math.max(0, ...prev) + 3, weight: 5, text: `THE ${s.ko?.de ? 'GRAND ' : ''}FINAL IS SET // ${nameOf(f.a)} VS ${nameOf(f.b)}. ONE PLAYER WILL REMAIN.` });
   }
   // deckbuilding
   const dk = s.deck;
@@ -170,8 +181,9 @@ export function recap(s: EventState): Recap {
   for (const m of koAll(s.ko)) {
     if (m.status !== 'completed' || m.key.startsWith('po')) continue;
     const w = winnerOf(m)!, l = w === m.a ? m.b : m.a;
-    const depth = m.key === 'final' ? 100 : m.key.startsWith('sf') ? 90 : 10 + Number(/^e(\d+)/.exec(m.key)?.[1] ?? 0);
-    if ((stage.get(l) ?? -1) < depth) { stage.set(l, depth); what.set(l, m.key === 'final' ? 'FINALIST' : `OUT IN THE ${koLabel(s, m.key).replace(/ \d+$/, '')}`); }
+    if (!isLastMatch(s, m) && !koLoserOut(s, m)) continue; // double elimination: an upper-bracket loss is not the end
+    const depth = isLastMatch(s, m) ? 100 : m.key === 'final' ? 95 : m.key.startsWith('sf') ? 90 : m.key.startsWith('l') ? 20 + Number(/^l(\d+)/.exec(m.key)?.[1] ?? 0) : 10 + Number(/^e(\d+)/.exec(m.key)?.[1] ?? 0);
+    if ((stage.get(l) ?? -1) < depth) { stage.set(l, depth); what.set(l, isLastMatch(s, m) ? 'FINALIST' : `OUT IN THE ${koLabel(s, m.key).replace(/( ·)? \d+$/, '')}`); }
   }
   if (champ) { stage.set(champ, 200); what.set(champ, 'CHAMPION'); }
   const ids = [...s.players].sort((a, b) => (stage.get(b) ?? -1) - (stage.get(a) ?? -1) || (leagueRank.get(a) ?? 99) - (leagueRank.get(b) ?? 99));
@@ -185,7 +197,8 @@ export function recap(s: EventState): Recap {
     return { label: isKo(m) ? koLabel(s, m.key) : `ROUND ${m.round}`, opp: m.a === champ ? m.b : m.a, score: `${mine}–${theirs}`, won: mine > theirs ? true : mine < theirs ? false : null };
   }) : [];
   const record = champ ? { w: route.filter((x) => x.won === true).length, d: route.filter((x) => x.won === null).length, l: route.filter((x) => x.won === false).length } : null;
-  const fin = s.ko?.final && s.ko.final.status === 'completed' && champ ? s.ko.final : null;
+  const last = s.ko?.em?.gf2?.status === 'completed' ? s.ko.em.gf2 : s.ko?.final; // double elimination: the second grand final decides
+  const fin = last && last.status === 'completed' && champ ? last : null;
   const final = fin ? (() => { const x = score(fin), me = fin.a === champ; return { opp: me ? fin.b : fin.a, score: me ? `${x.a}–${x.b}` : `${x.b}–${x.a}` }; })() : null;
   const lines = commentary(s).filter((l) => l.key !== 'champ');
   const moment = lines.length ? [...lines].sort((a, b) => b.weight - a.weight || b.at - a.at)[0] : null;

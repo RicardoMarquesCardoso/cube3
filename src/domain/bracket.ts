@@ -1,6 +1,8 @@
-// Single elimination: random draw, best-of-3 matches, lose once and you are out.
+// Single elimination: best-of-3 matches, lose once and you are out.
 // The bracket has the next power of two of slots (min 4); seeds above the number of players are
 // byes, placed by the usual seeding pattern so byes go to different quarters and go straight to round 2.
+// Round 1 follows the draft table (decided 09/12, MTR 10.4 for a playoff after a draft): byes are drawn at
+// random, and the players who play round 1 meet the player across the table (seat 1 v 5, 2 v 6… with 8).
 import type { KoMatch } from './knockout';
 
 export interface Elim {
@@ -33,9 +35,22 @@ function shuffle<T>(xs: T[], rng: () => number): T[] {
 }
 const seedOf = (el: Elim, p: string) => el.seeds.indexOf(p) + 1;
 
+/** Seeds from the draft table: byes drawn at random (top seeds), then every remaining player paired with the one
+ *  across the table among those who play round 1 (k-th with (k + half)-th in seat order), as seeds (b+k, size+1−b−k),
+ *  which the seeding pattern puts in the same round-1 match. Without seats (or wrong seats): a random draw. */
+export function seatSeeds(players: string[], seats: string[] | undefined, size: number, rng: () => number): string[] {
+  const n = players.length;
+  if (!seats || seats.length !== n || players.some((p) => !seats.includes(p))) return shuffle(players, rng);
+  const b = size - n, byes = shuffle(seats, rng).slice(0, b);
+  const rest = seats.filter((p) => !byes.includes(p)), half = rest.length / 2;
+  const seeds: string[] = Array(n);
+  byes.forEach((p, i) => (seeds[i] = p));
+  for (let k = 0; k < half; k++) { seeds[b + k] = rest[k]; seeds[size - b - k - 1] = rest[k + half]; }
+  return seeds;
+}
 /** Draws the bracket and creates every match that can already be played. */
-export function drawElim(players: string[], rng: () => number): { el: Elim; matches: KoMatch[] } {
-  const size = bracketSize(players.length), rounds = Math.log2(size), seeds = shuffle(players, rng);
+export function drawElim(players: string[], rng: () => number, seats?: string[]): { el: Elim; matches: KoMatch[] } {
+  const size = bracketSize(players.length), rounds = Math.log2(size), seeds = seatSeeds(players, seats, size, rng);
   const slots = seedOrder(size).map((s) => (s <= seeds.length ? seeds[s - 1] : null));
   const adv: Elim['adv'] = [slots, ...Array.from({ length: rounds }, (_, r) => Array<string | null>(size / 2 ** (r + 1)).fill(''))];
   return fill({ size, rounds, seeds, adv }, {});

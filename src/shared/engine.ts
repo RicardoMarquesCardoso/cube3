@@ -5,7 +5,9 @@
 import { DEFAULT_DRAFT as D, Pos, cardsLeft, pickDurationMs, pickIndex, nextPosition, totalPicks, dirLabel } from '../domain/draft';
 import { Match, Round, GameRec, Score, Standing, roundRobin, standings } from '../domain/league';
 import { swissStandings, swissPair, Byes } from '../domain/swiss';
-import { Elim, drawElim, elimAdvance, roundName } from '../domain/bracket';
+import { Elim, drawElim, elimAdvance, roundName, seatSeeds, bracketSize } from '../domain/bracket';
+import { Double, deView, deLabel, deLoserOut } from '../domain/double';
+import { drawGroups, groupSchedule, groupTables, groupCut, bestSecond, rankWinners, groupSemis, GROUP_NAMES } from '../domain/groups';
 import { BestOf, wins, gameNo, isOver, validManual } from '../domain/play';
 import { KoKey, KoMatch, Playoff, finalFrom, playoffRound, playoffAdvance, bracketFor } from '../domain/knockout';
 import { tally, resolveRound } from '../domain/vote';
@@ -34,7 +36,8 @@ export interface DraftState {
 }
 export interface LeagueState {
   schedule: Round[]; round: number; matches: Match[];
-  /** 'rr' = everyone plays everyone (schedule fixed); 'swiss' = paired round by round */ kind?: 'rr' | 'swiss';
+  /** 'rr' = everyone plays everyone (schedule fixed); 'swiss' = paired round by round; 'groups' = a round robin per group */ kind?: 'rr' | 'swiss' | 'groups';
+  /** groups: the players of each group (A, B, C) */ groups?: string[][];
   /** number of rounds (swiss: fixed in advance; rr: schedule.length) */ total?: number;
   /** swiss byes: round → player (counts as a 2–0 win) */ byes?: Byes;
 }
@@ -42,7 +45,13 @@ export interface KoState {
   sf1?: KoMatch | null; sf2?: KoMatch | null; final: KoMatch | null;
   /** tiebreak playoff when a shared place crosses the cut */ po?: Playoff; tb?: Record<string, KoMatch>;
   /** single elimination bracket; its matches (all but the final) live in `em`, keyed e{round}_{i} */ el?: Elim; em?: Record<string, KoMatch>;
+  /** double elimination: size and seeds; matches in `em` (w{r}_{i}, l{r}_{i}, gf2), the grand final in `final` */ de?: Double;
+  /** groups: qualifiers of each group once known (1st, 2nd), the best 2nd of three groups, labels 1A/2B for the semis */
+  gc?: GroupCut;
 }
+export interface GroupCut { groups: string[][]; q: (string[] | null)[]; best2?: string | null; tag?: Record<string, string> }
+/** A knockout match key that lives in `em` (single/double elimination). */
+const EM_KEY = /^(e|w|l)\d|^gf2$/;
 /** TV link code: 6 characters, no look-alikes (no 0/O, 1/I/L) */
 export const CENTRAL_CODE = /^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6}$/;
 export const totalRounds = (L: LeagueState) => L.total ?? L.schedule.length;
@@ -56,7 +65,7 @@ export function rankRows(s: EventState, nameFn: (id: string) => string = nameOf)
 export function koMatch(k: KoState | null, key: string): KoMatch | null {
   if (!k) return null;
   if (key.startsWith('po')) return k.tb?.[key] ?? null;
-  if (/^e\d/.test(key)) return k.em?.[key] ?? null;
+  if (EM_KEY.test(key)) return k.em?.[key] ?? null;
   return (k as unknown as Record<string, KoMatch | null | undefined>)[key] ?? null;
 }
 export const koAll = (k: KoState | null): KoMatch[] =>
@@ -169,6 +178,18 @@ const mmss = (ms: number) => { const t = Math.max(0, Math.floor(ms / 1000)); ret
 /** After deckbuilding: the league (round robin or swiss) or the single elimination draw. */
 function startLeague(s: EventState, now: number, tel: Tel[]) {
   if (s.format === 'single_elim') { startElim(s, now, tel); return; }
+  if (s.format === 'double_elim') { startDouble(s, now, tel); return; }
+  if (s.format === 'groups') {
+    const groups = drawGroups(s.players, seededRng(`${s.id}:${s.createdAt}:groups`)), schedule = groupSchedule(groups);
+    s.league = { kind: 'groups', groups, schedule, round: 0, matches: roundMatches(schedule, 0) };
+    s.phase = 'league';
+    announce(s, 'GROUP STAGE ACTIVE.', now);
+    groups.forEach((g, i) => log(s, `GROUP ${GROUP_NAMES[i]} // ${g.map(nameOf).join(' · ')}`));
+    log(s, `GROUP ROUND 1/${schedule.length} — PAIRINGS LOCKED`);
+    tel.push({ type: 'groups_drawn', data: { groups: groups.map((g) => g.join('|')).join(' / ') } });
+    tel.push({ type: 'round_started', data: { round: 1 } });
+    return;
+  }
   if (s.format === 'swiss' || s.format === 'swiss_top4') {
     const first = swissPair(s.players, [], {}, seededRng(`${s.id}:${s.createdAt}:swiss:1`));
     const total = swissRounds(s.players.length);
@@ -188,7 +209,7 @@ function startLeague(s: EventState, now: number, tel: Tel[]) {
   tel.push({ type: 'round_started', data: { round: 1 } });
 }
 function startElim(s: EventState, now: number, tel: Tel[]) {
-  const { el, matches } = drawElim(s.players, seededRng(`${s.id}:${s.createdAt}:elim`));
+  const { el, matches } = drawElim(s.players, seededRng(`${s.id}:${s.createdAt}:elim`), s.seats);
   const final = matches.find((m) => m.key === 'final') ?? null;
   s.ko = { final, el, em: Object.fromEntries(matches.filter((m) => m.key !== 'final').map((m) => [m.key, m])) };
   s.phase = 'ko';
@@ -197,6 +218,19 @@ function startElim(s: EventState, now: number, tel: Tel[]) {
   const byes = el.adv[1].filter((x) => x).length;
   if (byes) log(s, `${byes} BYE${byes > 1 ? 'S' : ''} // STRAIGHT TO THE ${roundName(el.size, 2)}`);
   tel.push({ type: 'bracket_drawn', data: { seeds: el.seeds.join('|'), size: el.size } });
+}
+/** Double elimination (decided 09/12): the same draw as single elimination (byes at random, across the table). */
+function startDouble(s: EventState, now: number, tel: Tel[]) {
+  const size = bracketSize(s.players.length);
+  const de: Double = { size, seeds: seatSeeds(s.players, s.seats, size, seededRng(`${s.id}:${s.createdAt}:double`)) };
+  const v = deView(de, {});
+  s.ko = { final: null, de, em: Object.fromEntries(v.open.map((m) => [m.key, m])) };
+  s.phase = 'ko';
+  announce(s, 'DOUBLE ELIMINATION DRAW COMPLETE. YOU HAVE TWO LIVES.', now);
+  log(s, `DRAW // ${de.seeds.map((p, i) => `${i + 1}.${nameOf(p)}`).join(' ')}`);
+  const byes = size - s.players.length;
+  if (byes) log(s, `${byes} BYE${byes > 1 ? 'S' : ''} // STRAIGHT TO ${deLabel(size, 'w2_1').replace(/ · \d+$/, '')}`);
+  tel.push({ type: 'bracket_drawn', data: { seeds: de.seeds.join('|'), size, double: true } });
 }
 function roundMatches(schedule: Round[], r: number): Match[] {
   return schedule[r].pairs.map(([a, b], i) => ({ id: `r${r + 1}t${i + 1}`, round: r + 1, table: i + 1, a, b, status: 'ready' }));
@@ -360,7 +394,55 @@ function lockTop(s: EventState, ctx: Ctx, tel: Tel[]) {
   announce(s, cut === 2 ? 'TOP 2 LOCKED. ONE PLAYER WILL REMAIN.' : 'TOP 4 LOCKED. ONE PLAYER WILL REMAIN.', ctx.now);
   log(s, cut === 2 ? 'LEAGUE RESOLVED. FINAL PROTOCOL ENGAGED.' : 'LEAGUE RESOLVED. ELIMINATION PROTOCOL ENGAGED.');
 }
-const KO_KEY = /^(sf1|sf2|final|po\d{1,2}_\d{1,2}|e\d_\d{1,2})$/;
+// ───────── groups: the cut (decided 09/12) ─────────
+function lockGroups(s: EventState, ctx: Ctx, tel: Tel[]) {
+  const L = s.league!, groups = L.groups!, tables = groupTables(groups, L.matches, nameOf);
+  s.phase = 'ko';
+  beep(s, 196, 0.6, 'sawtooth');
+  s.ko = { final: null, gc: { groups, q: tables.map((rows) => { const c = groupCut(rows); return c.tied.length ? null : c.above; }) } };
+  tel.push({ type: 'league_completed', data: { groups: tables.map((rows) => rows.map((r) => r.id).join('|')).join(' / ') } });
+  log(s, 'GROUP STAGE RESOLVED.');
+  continueGroups(s, ctx, tel);
+}
+/** Next step of the group cut: a tiebreak for a shared 2nd place, the best 2nd, or the semifinals. */
+function continueGroups(s: EventState, ctx: Ctx, tel: Tel[]) {
+  const ko = s.ko!, gc = ko.gc!, L = s.league!, tables = groupTables(gc.groups, L.matches, nameOf);
+  const playoff = (grp: number, seed: number, above: string[], alive: string[], spots: number, text: string) => {
+    const cur = s.ko!;
+    const r = playoffRound({ cut: 2, seed, above, alive, spots, round: cur.po?.round ?? 0, keys: cur.po?.keys ?? [], cur: [], byes: [], grp }, ctx.rng);
+    s.ko = { ...cur, po: r.po, tb: { ...(cur.tb ?? {}), ...Object.fromEntries(r.matches.map((m) => [m.key, { ...m, grp }])) } };
+    announce(s, text, ctx.now);
+    log(s, `TIEBREAK // ${alive.map(nameOf).join(' · ')} — ${spots} SLOT${spots > 1 ? 'S' : ''}. THE CUBE HAS PAIRED THEM.`);
+    tel.push({ type: 'tiebreak_started', data: { group: grp < 0 ? 'best2' : GROUP_NAMES[grp], tied: alive.join('|'), spots } });
+  };
+  const g = gc.q.findIndex((x) => x === null);
+  if (g >= 0) {
+    const rows = tables[g], c = groupCut(rows);
+    playoff(g, rows[1].rank, c.above, c.tied, c.spots, `GROUP ${GROUP_NAMES[g]} // SHARED 2ND PLACE. TIEBREAK REQUIRED.`);
+    return;
+  }
+  const q = gc.q as string[][];
+  const rowOf = (p: string) => tables.flat().find((r) => r.id === p)!;
+  let order: string[] | undefined;
+  if (q.length === 3) {
+    if (gc.best2 === undefined) {
+      const b = bestSecond(q.map((x) => rowOf(x[1])));
+      if (!b.best) { s.ko = { ...ko, gc: { ...gc, best2: null } }; return playoff(-1, 2, [], b.tied, 1, 'BEST 2ND IS SHARED. TIEBREAK REQUIRED.'); }
+      gc.best2 = b.best;
+    }
+    order = rankWinners(q.map((x) => rowOf(x[0])));
+  }
+  const best2 = gc.best2 ?? undefined;
+  const { pairs, tag } = groupSemis(gc.groups, q, best2, order);
+  const seeds = q.length === 3 ? [...order!, best2!] : [q[0][0], q[1][0], q[0][1], q[1][1]];
+  const sd = (p: string) => seeds.indexOf(p) + 1;
+  const mk = (key: 'sf1' | 'sf2', [a, b]: [string, string]): KoMatch => ({ key, a, b, seedA: sd(a), seedB: sd(b), status: 'ready' });
+  s.ko = { ...s.ko!, gc: { ...gc, tag }, sf1: mk('sf1', pairs[0]), sf2: mk('sf2', pairs[1]) };
+  tel.push({ type: 'groups_qualified', data: { top: seeds.join('|') } });
+  announce(s, 'TOP 4 LOCKED. ONE PLAYER WILL REMAIN.', ctx.now);
+  log(s, `SEMIFINALS // ${tag[pairs[0][0]]} ${nameOf(pairs[0][0])} VS ${tag[pairs[0][1]]} ${nameOf(pairs[0][1])} · ${tag[pairs[1][0]]} ${nameOf(pairs[1][0])} VS ${tag[pairs[1][1]]} ${nameOf(pairs[1][1])}`);
+}
+const KO_KEY = /^(sf1|sf2|final|gf2|po\d{1,2}_\d{1,2}|[ewl]\d_\d{1,2})$/;
 function koGet(s: EventState, key: KoKey): KoMatch {
   if (s.phase !== 'ko' || !s.ko) refuse('NOT_IN_ELIMINATION');
   if (typeof key !== 'string' || !KO_KEY.test(key)) refuse('NO_SUCH_MATCH');
@@ -370,8 +452,20 @@ function koGet(s: EventState, key: KoKey): KoMatch {
 }
 function koPut(s: EventState, m: KoMatch, ctx: Ctx, tel: Tel[], line: string | null) {
   let ko: KoState = m.key.startsWith('po') ? { ...s.ko!, tb: { ...s.ko!.tb, [m.key]: m } }
-    : /^e\d/.test(m.key) ? { ...s.ko!, em: { ...s.ko!.em, [m.key]: m } } : { ...s.ko!, [m.key]: m };
+    : EM_KEY.test(m.key) ? { ...s.ko!, em: { ...s.ko!.em, [m.key]: m } } : { ...s.ko!, [m.key]: m };
   if (line) log(s, line);
+  if (ko.de) {
+    if (m.status !== 'completed') { s.ko = ko; return; }
+    const v = deView(ko.de, { ...(ko.em ?? {}), ...(ko.final ? { final: ko.final } : {}) });
+    for (const x of v.open) {
+      if (x.key === 'final') ko = { ...ko, final: x }; else ko = { ...ko, em: { ...ko.em, [x.key]: x } };
+      log(s, `${deLabel(ko.de!.size, x.key)} CONFIGURED: ${nameOf(x.a)} VS ${nameOf(x.b)}`);
+      if (x.key === 'gf2') announce(s, 'ONE LOSS EACH. GRAND FINAL 2.', ctx.now);
+    }
+    s.ko = ko;
+    if (v.champion) crown(s, v.champion, ctx, tel);
+    return;
+  }
   if (ko.el && m.status === 'completed' && m.key !== 'final' && /^e\d/.test(m.key)) {
     const r = elimAdvance(ko.el, m, { ...(ko.em ?? {}), ...(ko.final ? { final: ko.final } : {}) });
     const fin = r.matches.find((x) => x.key === 'final');
@@ -380,9 +474,17 @@ function koPut(s: EventState, m: KoMatch, ctx: Ctx, tel: Tel[], line: string | n
   }
   if (ko.po && !ko.po.done && m.key.startsWith('po')) {
     const r = playoffAdvance(ko.po, ko.tb ?? {}, ctx.rng);
-    ko = { ...ko, po: r.po, tb: { ...ko.tb, ...Object.fromEntries(r.newMatches.map((x) => [x.key, x])) }, ...(r.bracket ?? {}) };
-    if (r.msg) log(s, r.msg);
+    ko = { ...ko, po: r.po, tb: { ...ko.tb, ...Object.fromEntries(r.newMatches.map((x) => [x.key, ko.gc ? { ...x, grp: r.po.grp } : x])) }, ...(ko.gc ? {} : r.bracket ?? {}) };
+    if (r.msg) log(s, ko.gc && r.bracket ? 'TIEBREAK RESOLVED.' : r.msg);
     if (r.bracket) tel.push({ type: 'tiebreak_resolved', data: { qualified: r.po.alive.join('|') } });
+    if (r.bracket && ko.gc) {
+      const grp = r.po.grp ?? 0, q = ko.gc.q.slice();
+      if (grp >= 0) q[grp] = [...r.po.above, ...r.po.alive];
+      ko = { ...ko, gc: { ...ko.gc, q, ...(grp < 0 ? { best2: r.po.alive[0] } : {}) } };
+      s.ko = ko;
+      continueGroups(s, ctx, tel);
+      ko = s.ko;
+    }
   }
   s.ko = ko;
   if (!ko.final && ko.sf1 && ko.sf2) {
@@ -394,6 +496,16 @@ function koPut(s: EventState, m: KoMatch, ctx: Ctx, tel: Tel[], line: string | n
     crown(s, ko.po.alive[0], ctx, tel); // swiss: a tiebreak for 1st decided the title
   }
 }
+/** Is the loser of this completed knockout match out of the event? Tiebreak losers and the final's loser are not
+ *  "eliminated" in the commentary (the final is the end). Double elimination: only lower-bracket losers, the lower
+ *  champion beaten in the grand final, and the loser of the second grand final. */
+export function koLoserOut(s: EventState, m: KoMatch): boolean {
+  if (m.key.startsWith('po')) return false;
+  if (s.ko?.de) return deLoserOut(m.key) || (m.key === 'final' && m.winner === m.a);
+  return m.key !== 'final';
+}
+/** The last match of the event (its loser is the runner-up): the final, or the second grand final. */
+export const isLastMatch = (s: EventState, m: KoMatch) => m.key === 'gf2' || (m.key === 'final' && (!s.ko?.de || m.winner === m.a));
 function crown(s: EventState, who: string, ctx: Ctx, tel: Tel[]) {
   s.champion = who;
   s.phase = 'champion';
@@ -421,6 +533,7 @@ function findMatch(s: EventState, id: string): Ref {
 }
 export function koLabel(s: EventState, key: string): string {
   if (key.startsWith('po')) return 'TIEBREAK';
+  if (s.ko?.de) return deLabel(s.ko.de.size, key);
   if (key === 'final') return 'FINAL';
   const el = s.ko?.el, e = /^e(\d+)_(\d+)$/.exec(key);
   if (el && e) return `${roundName(el.size, Number(e[1]))} ${e[2]}`;
@@ -438,7 +551,9 @@ function finalize(s: EventState, ref: Ref, m: AnyMatch, score: Score, ctx: Ctx, 
     const winner = score.a > score.b ? m.a : m.b, loser = winner === m.a ? m.b : m.a;
     const k: KoMatch = { ...(done as KoMatch), winner, scoreLabel: `${score.a}–${score.b}`, pending: undefined, reportedBy: undefined, resumeTo: undefined };
     tel.push({ type: 'match_completed', data: { match: m.key, a: score.a, b: score.b, how, ms: m.startedAt ? ctx.now - m.startedAt : null, games: (m.games ?? []).length, byLife: (m.games ?? []).filter((g) => g.by === 'life').length, manual: !!m.manual, a_id: m.a, b_id: m.b } });
-    koPut(s, k, ctx, tel, `${ref.label} // ${nameOf(m.a)} ${score.a}–${score.b} ${nameOf(m.b)} — ${how}. SUBJECT ${nameOf(loser)} ${m.key.startsWith('po') ? 'OUT OF THE TIEBREAK' : 'DECOMMISSIONED'}`);
+    const fate = m.key.startsWith('po') ? 'OUT OF THE TIEBREAK' : !s.ko?.de || koLoserOut(s, k) ? 'DECOMMISSIONED'
+      : m.key === 'final' ? 'TAKES A FIRST LOSS' : 'DROPS TO THE LOWER BRACKET';
+    koPut(s, k, ctx, tel, `${ref.label} // ${nameOf(m.a)} ${score.a}–${score.b} ${nameOf(m.b)} — ${how}. SUBJECT ${nameOf(loser)} ${fate}`);
   } else {
     tel.push({ type: 'match_completed', data: { match: (m as Match).id, a: score.a, b: score.b, how, ms: m.startedAt ? ctx.now - m.startedAt : null, games: (m.games ?? []).length, byLife: (m.games ?? []).filter((g) => g.by === 'life').length, manual: !!m.manual, a_id: m.a, b_id: m.b } });
     putMatch(s, done as Match);
@@ -726,7 +841,7 @@ export function apply(state: EventState, secret: Secret, action: Action, ctx: Ct
         const L = s.league!;
         const cur = L.matches.filter((m) => m.round === L.round + 1);
         if (!cur.every((m) => m.status === 'completed')) refuse('ROUND_IN_PROGRESS');
-        if (L.round >= totalRounds(L) - 1) { lockTop(s, ctx, tel); break; }
+        if (L.round >= totalRounds(L) - 1) { if (L.kind === 'groups') lockGroups(s, ctx, tel); else lockTop(s, ctx, tel); break; }
         if (L.kind === 'swiss') {
           const r = L.round + 2, next = swissPair(s.players, L.matches, L.byes ?? {}, seededRng(`${s.id}:${s.createdAt}:swiss:${r}`));
           const schedule = [...L.schedule, next];
@@ -739,7 +854,7 @@ export function apply(state: EventState, secret: Secret, action: Action, ctx: Ct
         }
         s.league = { ...L, round: L.round + 1, matches: [...L.matches, ...roundMatches(L.schedule, L.round + 1)] };
         tel.push({ type: 'round_started', data: { round: L.round + 2 } });
-        log(s, `ROUND ${L.round + 2}/${L.schedule.length} — PAIRINGS LOCKED`);
+        log(s, `${L.kind === 'groups' ? 'GROUP ' : ''}ROUND ${L.round + 2}/${L.schedule.length} — PAIRINGS LOCKED`);
         beep(s, 494, 0.15, 'triangle');
         break;
       }

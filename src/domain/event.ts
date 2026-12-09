@@ -1,3 +1,5 @@
+import { deSlots } from './double';
+import { groupSizes, groupStageRounds } from './groups';
 // Event size rules (4–10 players), cut size, rounds and duration estimates per format.
 export type FormatId = 'champions' | 'swiss_top4' | 'swiss' | 'groups' | 'single_elim' | 'double_elim';
 export interface FormatInfo { id: FormatId; name: string; summary: string; available: boolean }
@@ -6,9 +8,9 @@ export const FORMATS: FormatInfo[] = [
   { id: 'champions', name: 'CHAMPIONS LEAGUE', summary: 'ROUND ROBIN · TOP 4 · ~5H', available: true },
   { id: 'swiss_top4', name: 'SWISS + TOP 4', summary: '3 ROUNDS · SEMIS · FINAL · ~3H30', available: true },
   { id: 'swiss', name: 'SWISS', summary: '3 ROUNDS · BEST RECORD · ~2H30', available: true },
-  { id: 'groups', name: 'GROUPS', summary: '2×4 LEAGUES · CROSS SEMIS · ~3H30', available: false },
+  { id: 'groups', name: 'GROUPS', summary: '2×4 LEAGUES · CROSS SEMIS · ~3H30', available: true },
   { id: 'single_elim', name: 'SINGLE ELIMINATION', summary: 'QF · SF · FINAL · ~2H', available: true },
-  { id: 'double_elim', name: 'DOUBLE ELIMINATION', summary: 'WINNERS + LOSERS BRACKET · ~3H30', available: false },
+  { id: 'double_elim', name: 'DOUBLE ELIMINATION', summary: 'UPPER + LOWER BRACKET · ~4H30', available: true },
 ];
 export const formatName = (id: string) => FORMATS.find((f) => f.id === id)?.name ?? id;
 
@@ -17,8 +19,9 @@ export const validN = (n: number) => n >= MIN_PLAYERS && n <= MAX_PLAYERS;
 export const cutSize = (n: number) => (n >= 6 ? 4 : 2);
 export const leagueRounds = (n: number) => (n % 2 === 0 ? n - 1 : n);
 export const swissRounds = (n: number) => Math.max(2, Math.ceil(Math.log2(n)));
-const groupRounds = (n: number) => { const g = Math.ceil(n / 2); return g % 2 === 0 ? g - 1 : g; };
-export const formatValidFor = (f: string, n: number) => (validN(n) ? (f === 'groups' ? n >= 6 : true) : false);
+const groupRounds = groupStageRounds;
+/** Groups from 6 players; double elimination 4–8 (decided 09/12: with 9–10 it runs past 6 hours). */
+export const formatValidFor = (f: string, n: number) => (validN(n) ? (f === 'groups' ? n >= 6 : f === 'double_elim' ? n <= 8 : true) : false);
 
 export const MIN_PER_ROUND = 35, MIN_PER_KO_ROUND = 45;
 export function estimateMinutes(f: FormatId, n: number): number {
@@ -29,7 +32,7 @@ export function estimateMinutes(f: FormatId, n: number): number {
     case 'swiss': return swissRounds(n) * MIN_PER_ROUND;
     case 'groups': return groupRounds(n) * MIN_PER_ROUND + 2 * MIN_PER_KO_ROUND;
     case 'single_elim': return Math.max(2, l) * MIN_PER_KO_ROUND;
-    case 'double_elim': return 2 * l * MIN_PER_ROUND + MIN_PER_KO_ROUND;
+    case 'double_elim': return deSlots(n) * MIN_PER_KO_ROUND;
   }
 }
 export function fmtDuration(min: number): string {
@@ -42,9 +45,9 @@ export function describeFormat(f: FormatId, n: number): string {
     case 'champions': return `ROUND ROBIN · ${leagueRounds(n)} ROUNDS · ${cut} · ${d}`;
     case 'swiss_top4': return `${swissRounds(n)} SWISS ROUNDS · ${cut} · ${d}`;
     case 'swiss': return `${swissRounds(n)} ROUNDS · BEST RECORD · ${d}`;
-    case 'groups': return `2 GROUPS · CROSS SEMIS · ${d}`;
+    case 'groups': return `${groupSizes(n).join('+')} GROUPS · ${groupRounds(n)} ROUNDS · SEMIS · ${d}`;
     case 'single_elim': return `${Math.max(2, Math.ceil(Math.log2(n)))} KNOCKOUT ROUNDS · BEST OF 3 · ${d}`;
-    case 'double_elim': return `WINNERS + LOSERS BRACKET · ${d}`;
+    case 'double_elim': return `UPPER + LOWER BRACKET · ${deSlots(n)}–${deSlots(n) + 1} ROUNDS · ${d}`;
   }
 }
 
@@ -54,7 +57,8 @@ export const CARDS_PER_PLAYER = 45;
 /** What the cut means for a format: 0 = none (league/swiss decides), 1 = only the title, 2 = final, 4 = semis. */
 export function cutFor(f: string, n: number): number {
   if (f === 'swiss') return 1;
-  if (f === 'single_elim') return 0;
+  if (f === 'single_elim' || f === 'double_elim') return 0;
+  if (f === 'groups') return 4;
   return cutSize(n);
 }
 /** Tiebreak criteria in order, exactly as the engine applies them. */
@@ -66,7 +70,14 @@ export function tiebreaks(f: string): string[] {
     f === 'swiss' ? 'STILL LEVEL FOR 1ST — TIEBREAK MATCH, BEST OF 3. ELSEWHERE THE PLACE IS SHARED'
       : 'STILL LEVEL ACROSS THE CUT — TIEBREAK MATCH, BEST OF 3. ELSEWHERE THE PLACE IS SHARED',
   ];
-  if (f === 'single_elim') return ['NO STANDINGS — EVERY MATCH HAS A WINNER (GAME 3 AT 1–1)'];
+  if (f === 'single_elim' || f === 'double_elim') return ['NO STANDINGS — EVERY MATCH HAS A WINNER (GAME 3 AT 1–1)'];
+  if (f === 'groups') return [
+    'POINTS — WIN 3 · DRAW 1 · LOSS 0 (ONLY GAMES INSIDE YOUR GROUP)',
+    'HEAD-TO-HEAD — POINTS IN THE GAMES BETWEEN THE TIED PLAYERS',
+    'GAME DIFFERENCE — GAMES WON MINUS GAMES LOST',
+    'STILL LEVEL FOR 2ND IN A GROUP — TIEBREAK MATCH, BEST OF 3. ELSEWHERE THE PLACE IS SHARED',
+    'BEST 2ND (3 GROUPS) — POINTS › GAME DIFFERENCE › TIEBREAK MATCH',
+  ];
   return [
     'POINTS — WIN 3 · DRAW 1 · LOSS 0',
     'HEAD-TO-HEAD — POINTS IN THE GAMES BETWEEN THE TIED PLAYERS',
@@ -76,7 +87,7 @@ export function tiebreaks(f: string): string[] {
 }
 /** Short names of the criteria, for the standings footer. */
 export const tiebreakShort = (f: string) =>
-  f === 'swiss' || f === 'swiss_top4' ? 'PTS › BUCHHOLZ › GAME DIFF › SHARED' : f === 'single_elim' ? '' : 'PTS › HEAD-TO-HEAD › GAME DIFF › SHARED';
+  f === 'swiss' || f === 'swiss_top4' ? 'PTS › BUCHHOLZ › GAME DIFF › SHARED' : f === 'single_elim' || f === 'double_elim' ? '' : 'PTS › HEAD-TO-HEAD › GAME DIFF › SHARED';
 
 export interface FormatGuide { name: string; lines: string[]; tiebreak: string[]; duration: string }
 /** How a format runs for n players — the "?" sheet. */
@@ -104,9 +115,28 @@ export function formatGuide(f: FormatId, n: number): FormatGuide {
     case 'single_elim': {
       const size = bracketSlots(n), byes = size - n, rounds = Math.log2(size);
       const names = Array.from({ length: rounds }, (_, i) => { const left = size / 2 ** i; return left === 2 ? 'FINAL' : left === 4 ? 'SEMIFINAL' : left === 8 ? 'QUARTERFINAL' : `ROUND OF ${left}`; });
-      lines = ['RANDOM DRAW. LOSE A MATCH AND YOU ARE OUT.', 'EVERY MATCH IS BEST OF 3 (FIRST TO 2 GAMES).',
+      lines = ['LOSE A MATCH AND YOU ARE OUT.', 'EVERY MATCH IS BEST OF 3 (FIRST TO 2 GAMES).',
         ...(byes ? [`${byes} PLAYER${byes > 1 ? 'S' : ''} DRAWN INTO A BYE GO STRAIGHT TO THE ${names[1]}.`] : []),
-        `ROUNDS: ${names.join(' → ')}.`];
+        SEAT_LINE, `ROUNDS: ${names.join(' → ')}.`];
+      break;
+    }
+    case 'double_elim': {
+      const size = bracketSlots(n), byes = size - n, slots = deSlots(n);
+      lines = ['TWO LIVES: LOSE IN THE UPPER BRACKET AND YOU DROP TO THE LOWER BRACKET. LOSE THERE AND YOU ARE OUT.',
+        'EVERY MATCH IS BEST OF 3 (FIRST TO 2 GAMES).',
+        ...(byes ? [`${byes} PLAYER${byes > 1 ? 'S' : ''} DRAWN INTO A BYE SKIP UPPER ROUND 1.`] : []),
+        SEAT_LINE,
+        'GRAND FINAL: UPPER CHAMPION VS LOWER CHAMPION. IF THE LOWER CHAMPION WINS, A SECOND GRAND FINAL DECIDES IT — THE UPPER CHAMPION HAS NOT LOST YET.',
+        `${slots} ROUNDS, ${slots + 1} WITH THE SECOND GRAND FINAL.`];
+      break;
+    }
+    case 'groups': {
+      const sz = groupSizes(n), three = sz.length === 3;
+      lines = [`RANDOM DRAW INTO ${sz.length} GROUPS: ${sz.join(' + ')} PLAYERS.`,
+        `EVERYONE PLAYS EVERYONE IN THEIR GROUP: ${groupRounds(n)} ROUNDS.`, league,
+        ...(sz.some((g) => g % 2) ? ['GROUPS WITH AN ODD NUMBER: EACH ROUND ONE PLAYER OF THE GROUP SITS OUT (NO POINTS).'] : []),
+        three ? 'THE 3 GROUP WINNERS AND THE BEST 2ND GO TO THE SEMIFINALS (BEST WINNER VS BEST 2ND, NEVER FROM THE SAME GROUP).'
+          : 'TOP 2 OF EACH GROUP → CROSSED SEMIFINALS (1ST A VS 2ND B, 1ST B VS 2ND A) → FINAL.', bo3];
       break;
     }
     default: lines = [describeFormat(f, n)];
@@ -114,3 +144,4 @@ export function formatGuide(f: FormatId, n: number): FormatGuide {
   return { name, lines, tiebreak: tiebreaks(f), duration };
 }
 const bracketSlots = (n: number) => { let s = 4; while (s < n) s *= 2; return s; };
+const SEAT_LINE = 'ROUND 1 FOLLOWS THE DRAFT TABLE: YOU PLAY THE PLAYER ACROSS THE TABLE (BYES ARE DRAWN AT RANDOM).';

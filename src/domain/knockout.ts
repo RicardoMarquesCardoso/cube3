@@ -9,6 +9,7 @@ export interface KoMatch {
   winner?: string; scoreLabel?: string; startedAt?: number;
   pending?: KoPending; reportedBy?: string; resumeTo?: 'in_progress' | 'game3';
   /** tiebreak round, for playoff matches */ po?: number;
+  /** groups: the group of a tiebreak match (-1 = best 2nd) */ grp?: number;
   games?: GameRec[]; gameStartedAt?: number; conf?: Confirm; manual?: boolean; score?: Score; reportedAt?: number;
 }
 
@@ -19,6 +20,7 @@ export interface KoMatch {
 export interface Playoff {
   cut: number; seed: number; above: string[]; alive: string[]; spots: number;
   round: number; cur: string[]; keys: string[]; byes: string[]; done?: boolean;
+  /** groups: the group whose 2nd place is shared (0, 1, 2), or -1 for the best 2nd of three groups */ grp?: number;
 }
 export interface Bracket { sf1?: KoMatch | null; sf2?: KoMatch | null; final: KoMatch | null }
 

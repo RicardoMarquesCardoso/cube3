@@ -13,7 +13,9 @@ export interface Match {
   status: MatchStatus; score?: Score; startedAt?: number; reportedAt?: number; reportedBy?: string;
   games?: GameRec[]; gameStartedAt?: number; conf?: Confirm; manual?: boolean;
 }
-export interface Round { pairs: [string, string][]; bye: string | null }
+export interface Round { pairs: [string, string][]; bye: string | null; /** groups: everyone without a match this round */ sit?: string[] }
+/** Players without a match in a round. */
+export const sittingOut = (r: Round | undefined): string[] => (r ? r.sit ?? (r.bye ? [r.bye] : []) : []);
 
 /** Circle method; with an odd number one player rests (bye) each round. */
 export function roundRobin(players: string[]): Round[] {

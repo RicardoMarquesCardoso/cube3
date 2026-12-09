@@ -3,7 +3,9 @@ import { stadiumSeats } from './seats';
 import type { Action, EventState } from '../shared/engine';
 import { ROSTER, nameOf } from '../domain/profiles';
 import { DEFAULT_DRAFT as D, cardsLeft, pickIndex, totalPicks, dirLabel } from '../domain/draft';
-import { standings, Match } from '../domain/league';
+import { standings, Match, sittingOut, Standing } from '../domain/league';
+import { deView, deColumns, deLabel } from '../domain/double';
+import { groupTables, GROUP_NAMES } from '../domain/groups';
 import { advanceOdds, oddsLabel, LiveLife } from '../domain/odds';
 import { KoMatch } from '../domain/knockout';
 import { FORMATS, CUBES, describeFormat, formatName, cutSize, cutFor, formatGuide, tiebreakShort, MIN_PLAYERS, MAX_PLAYERS, CARDS_PER_PLAYER, FormatId } from '../domain/event';
@@ -337,7 +339,7 @@ export function Deckbuilding({ s, me, now, act, busy }: Ctx) {
   const dk = s.deck!, n = s.players.length;
   const mine = me ? dk.ready[me] : undefined, inIt = !!me && s.players.includes(me);
   const nReady = s.players.filter((p) => dk.ready[p] !== undefined).length;
-  const next = s.format === 'single_elim' ? 'THE ELIMINATION DRAW' : 'ROUND 1 PAIRINGS';
+  const next = s.format === 'single_elim' || s.format === 'double_elim' ? 'THE ELIMINATION DRAW' : s.format === 'groups' ? 'THE GROUP DRAW' : 'ROUND 1 PAIRINGS';
   return (
     <div className="col">
       <div className="mono kicker">{'// DECKBUILDING · NO TIME LIMIT'}</div>
@@ -412,7 +414,31 @@ function MatchCard({ m, me, now, act, busy, openCounter }: { m: Match } & Pick<C
     </div>
   );
 }
+/** Groups: one table per group, the top 2 above the line (with 3 groups the 2nd competes for the best 2nd). */
+function GroupStandings({ s, me }: { s: EventState; me: string | null }) {
+  const L = s.league!, groups = L.groups!, tables = groupTables(groups, L.matches, nameOf), three = groups.length === 3;
+  const row = (r: Standing, i: number) => (
+    <div key={r.id} className={`std mono ${i < 2 ? 'top' : ''} ${r.id === me ? 'me' : ''} ${i === (three ? 0 : 1) ? 'cut' : ''}`}>
+      <span style={{ color: i < 2 ? 'var(--a)' : '#4E5A68' }}>{r.rank}{r.shared ? '=' : ''}</span><span className="n">{nameOf(r.id)}</span>
+      <span>{r.played}</span><span>{r.won}</span><span>{r.drawn}</span><span>{r.lost}</span><b className="r">{r.points}</b>
+      <span className="r">{r.gameDiff > 0 ? `+${r.gameDiff}` : r.gameDiff}</span>
+    </div>
+  );
+  return (
+    <>
+      {tables.map((rows, g) => (
+        <div key={g} className="panel col" style={{ gap: 2, padding: '10px 12px' }}>
+          <div className="std head mono"><span>{GROUP_NAMES[g]}</span><span>GROUP {GROUP_NAMES[g]}</span><span>P</span><span>W</span><span>D</span><span>L</span><span className="r">PTS</span><span className="r" title="GAME DIFFERENCE">GD</span></div>
+          {rows.map(row)}
+        </div>
+      ))}
+      <span className="mono x3note">{`TIEBREAK // ${tiebreakShort('groups')}`}</span>
+      <span className="mono x3note">{three ? 'GROUP WINNERS + THE BEST 2ND (PTS › GAME DIFF › TIEBREAK) GO TO THE SEMIFINALS' : 'TOP 2 OF EACH GROUP → SEMIFINALS 1A–2B · 1B–2A'}</span>
+    </>
+  );
+}
 export function Standings({ s, me, lives }: { s: EventState; me: string | null; lives?: Record<string, LiveLife> }) {
+  if (s.league?.kind === 'groups') return <GroupStandings s={s} me={me} />;
   const f = s.format ?? 'champions', L = s.league, swiss = L?.kind === 'swiss';
   const cut = Math.max(1, cutFor(f, s.players.length));
   const rows = rankRows(s);
@@ -447,21 +473,22 @@ export function League(c: Ctx) {
   const mine = cur.find((m) => m.a === me || m.b === me);
   const isOp = !!me && s.host === me;
   const others = cur.filter((m) => m !== mine);
-  const bye = L.schedule[L.round]?.bye ?? null;
+  const sit = sittingOut(L.schedule[L.round]), groups = L.kind === 'groups';
   const cut = cutFor(f, s.players.length);
   const done = cur.length > 0 && cur.every((m) => m.status === 'completed');
+  const grp = (p: string) => (groups ? GROUP_NAMES[L.groups!.findIndex((g) => g.includes(p))] : '');
   const last = L.round >= total - 1;
   return (
     <div className="col">
       <div className="row">
-        <b style={{ fontSize: 22, letterSpacing: '.08em' }}>{swiss ? 'SWISS ' : ''}ROUND {n}/{total}</b>
+        <b style={{ fontSize: 22, letterSpacing: '.08em' }}>{swiss ? 'SWISS ' : groups ? 'GROUP ' : ''}ROUND {n}/{total}</b>
         <span className="row" style={{ gap: 6 }}>
-          <span className="mono" style={{ fontSize: 10, color: 'var(--mute)' }}>{cut === 1 ? 'BEST RECORD WINS' : `TOP ${cut} ADVANCE`}</span>
+          <span className="mono" style={{ fontSize: 10, color: 'var(--mute)' }}>{cut === 1 ? 'BEST RECORD WINS' : groups ? (L.groups!.length === 3 ? 'WINNERS + BEST 2ND ADVANCE' : 'TOP 2 PER GROUP ADVANCE') : `TOP ${cut} ADVANCE`}</span>
           <HelpBtn name={formatName(f)} onClick={() => setHelp(true)} />
         </span>
       </div>
       {help && <FormatSheet f={f} n={s.players.length} onClose={() => setHelp(false)} />}
-      {bye === me && me && (
+      {!!me && sit.includes(me) && (
         <div className="panel hot col center" style={{ gap: 4, padding: 14 }}>
           <span className="mono label">STANDBY ROUND</span>
           <b className="acc" style={{ fontSize: 18, letterSpacing: '.08em' }}>NO MATCH ASSIGNED. YOU HAVE A BYE.</b>
@@ -477,7 +504,7 @@ export function League(c: Ctx) {
           return (
           <div key={m.id} className={`mrow mono ${op ? 'oprow' : ''}`} role={op ? 'button' : undefined} tabIndex={op ? 0 : undefined}
             onClick={op ? run : undefined} aria-label={op ? `Run table ${m.table} as operator` : undefined}>
-            <span style={{ color: 'var(--dim)' }}>T{m.table}</span><span>{nameOf(m.a)}</span>
+            <span style={{ color: 'var(--dim)' }}>{groups ? `${grp(m.a)}·` : ''}T{m.table}</span><span>{nameOf(m.a)}</span>
             <span className="acc" style={{ textAlign: 'center' }}>{m.score ? `${m.score.a}–${m.score.b}` : live ? `${live.a}–${live.b}` : 'VS'}</span>
             <span className="r">{nameOf(m.b)}</span>
             <span className="st" style={{ color: m.status === 'completed' ? 'var(--dim)' : 'var(--a)' }}>
@@ -487,15 +514,15 @@ export function League(c: Ctx) {
           );
         })}
       </div>
-      {bye && bye !== me && (
-        <div className="mrow mono" style={{ gridTemplateColumns: '1fr auto' }}>
-          <span style={{ color: 'var(--dim)' }}>BYE // {nameOf(bye)}</span><span className="st" style={{ color: 'var(--dim)' }}>{swiss ? '2–0 WIN' : 'NO MATCH'}</span>
+      {sit.filter((p) => p !== me).map((p) => (
+        <div key={p} className="mrow mono" style={{ gridTemplateColumns: '1fr auto' }}>
+          <span style={{ color: 'var(--dim)' }}>BYE // {groups ? `GROUP ${grp(p)} · ` : ''}{nameOf(p)}</span><span className="st" style={{ color: 'var(--dim)' }}>{swiss ? '2–0 WIN' : 'NO MATCH'}</span>
         </div>
-      )}
+      ))}
       <Standings s={s} me={me} lives={c.lives} />
       {me && s.players.includes(me) && (
         <button className="btn solid" disabled={!done || busy} onClick={() => act({ type: 'nextRound' })}>
-          {done ? (last ? (cut === 1 ? 'Decide the champion' : `Lock top ${cut}`) : `Advance to round ${n + 1}`) : 'Round in progress'}
+          {done ? (last ? (cut === 1 ? 'Decide the champion' : groups ? 'Close the groups' : `Lock top ${cut}`) : `Advance to round ${n + 1}`) : 'Round in progress'}
         </button>
       )}
     </div>
@@ -524,23 +551,26 @@ function KoCard({ m, label, me, act, busy, openCounter, host }: { m: KoMatch; la
   );
 }
 export function Knockout(c: Ctx) {
-  const k = c.s.ko!, po = k.po, host = c.me === c.s.host, el = k.el;
+  const k = c.s.ko!, po = k.po, host = c.me === c.s.host, el = k.el, de = k.de, tag = k.gc?.tag;
+  const sfLabel = (m: KoMatch, n: 1 | 2) => (tag ? `SEMIFINAL // ${tag[m.a]} VS ${tag[m.b]}` : n === 1 ? 'SEMIFINAL // 1 VS 4' : 'SEMIFINAL // 2 VS 3');
+  const poLabel = (m: KoMatch) => (m.grp !== undefined ? (m.grp < 0 ? `TIEBREAK R${m.po} // BEST 2ND` : `TIEBREAK R${m.po} // GROUP ${GROUP_NAMES[m.grp]} · SHARED 2ND`)
+    : po?.cut === 1 ? `TITLE TIEBREAK R${m.po} // SHARED 1ST` : `TIEBREAK R${m.po} // SHARED #${po?.seed}`);
   const [help, setHelp] = useState(false);
   const f = c.s.format ?? 'champions';
   return (
     <div className="col">
       <div className="row">
-        <div className="mono kicker">{el ? '// SINGLE ELIMINATION' : po?.cut === 1 ? '// TITLE TIEBREAK' : '// ELIMINATION PROTOCOL'}</div>
+        <div className="mono kicker">{el ? '// SINGLE ELIMINATION' : de ? '// DOUBLE ELIMINATION' : po?.cut === 1 ? '// TITLE TIEBREAK' : '// ELIMINATION PROTOCOL'}</div>
         <HelpBtn name={formatName(f)} onClick={() => setHelp(true)} />
       </div>
       {help && <FormatSheet f={f} n={c.s.players.length} onClose={() => setHelp(false)} />}
       <h1>ONE PLAYER WILL REMAIN.</h1>
-      {po && po.keys.map((key) => k.tb?.[key] && <KoCard key={key} m={k.tb[key]} label={po.cut === 1 ? `TITLE TIEBREAK R${k.tb[key].po} // SHARED 1ST` : `TIEBREAK R${k.tb[key].po} // SHARED #${po.seed}`} {...c} host={host} />)}
+      {po && po.keys.map((key) => k.tb?.[key] && <KoCard key={key} m={k.tb[key]} label={poLabel(k.tb[key])} {...c} host={host} />)}
       {po && !po.done && po.byes.length > 0 && <div className="pending mono">{`TIEBREAK BYE // ${po.byes.map(nameOf).join(' \u00B7 ')}`}</div>}
-      {el ? <ElimBracket {...c} host={host} /> : (
+      {el ? <ElimBracket {...c} host={host} /> : de ? <DoubleBracket {...c} host={host} /> : (
         <>
-          {k.sf1 && <KoCard m={k.sf1} label="SEMIFINAL // 1 VS 4" {...c} host={host} />}
-          {k.sf2 && <KoCard m={k.sf2} label="SEMIFINAL // 2 VS 3" {...c} host={host} />}
+          {k.sf1 && <KoCard m={k.sf1} label={sfLabel(k.sf1, 1)} {...c} host={host} />}
+          {k.sf2 && <KoCard m={k.sf2} label={sfLabel(k.sf2, 2)} {...c} host={host} />}
           {k.final ? <KoCard m={k.final} label={k.sf1 ? 'FINAL' : 'FINAL // 1 VS 2'} {...c} host={host} />
             : po?.cut !== 1 && <div className="pending mono">{po && !po.done ? 'BRACKET // AWAITING TIEBREAK' : 'FINAL // AWAITING SEMIFINAL OUTCOMES'}</div>}
         </>
@@ -577,6 +607,42 @@ function ElimBracket(c: Ctx & { host: boolean }) {
   );
 }
 
+/** Double elimination: upper rounds, lower rounds, grand final(s). The player's own matches come first. */
+function DoubleBracket(c: Ctx & { host: boolean }) {
+  const k = c.s.ko!, de = k.de!;
+  const all: Record<string, KoMatch> = { ...(k.em ?? {}), ...(k.final ? { final: k.final } : {}) };
+  const v = deView(de, all);
+  const lives = (p: string) => 2 - Object.values(all).filter((m) => m.status === 'completed' && m.winner && m.winner !== p && (m.a === p || m.b === p)).length;
+  const meIn = !!c.me && de.seeds.includes(c.me) && !c.s.champion;
+  return (
+    <>
+      {meIn && <div className="mono label" style={{ textAlign: 'center' }}>{lives(c.me!) === 2 ? 'UPPER BRACKET // TWO LIVES LEFT' : lives(c.me!) === 1 ? 'LOWER BRACKET // ONE LIFE LEFT — LOSE AND YOU ARE OUT' : 'ELIMINATED'}</div>}
+      {(() => { const cols = deColumns(de.size), open = (col: { keys: string[] }) => col.keys.some((key) => (all[key] && all[key].status !== 'completed') || (!all[key] && !v.res[key] && key !== 'gf2'));
+        return [...cols.filter(open), ...cols.filter((x) => !open(x)).reverse()]; })().map((col) => {
+        const rows = col.keys.map((key) => {
+          const m = all[key];
+          if (m) return <KoCard key={key} m={m} label={`${deLabel(de.size, key)}${key === 'final' ? ' // UPPER VS LOWER' : ''}`} {...c} />;
+          if (key === 'gf2') return null; // only exists if the lower champion wins the grand final
+          const w = v.who[key];
+          if (w && (w[0] === null || w[1] === null)) {
+            const who = w[0] ?? w[1];
+            return who ? <div key={key} className="pending mono">{`BYE // ${nameOf(who)} — ${deLabel(de.size, key)}`}</div> : null;
+          }
+          if (v.res[key]) return null;
+          return <div key={key} className="pending mono">{`${deLabel(de.size, key)} // AWAITING RESULTS`}</div>;
+        }).filter(Boolean);
+        if (!rows.length) return null;
+        return (
+          <div key={col.title} className="col" style={{ gap: 8 }}>
+            <span className="mono label" style={{ color: col.side === 'l' ? '#ff8a5c' : undefined }}>{col.title}</span>
+            {rows}
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
 // ───────── end states ─────────
 export function Champion({ s, onNew }: { s: EventState; onNew: () => void }) {
   const r = s.league ? rankRows(s).find((x) => x.id === s.champion) : null;
@@ -586,8 +652,12 @@ export function Champion({ s, onNew }: { s: EventState; onNew: () => void }) {
       <div className="stage"><div className="rays" style={{ opacity: 0.85 }} /><div className="champframe"><Avatar id={s.champion} on /></div></div>
       <div className="mono label" style={{ fontSize: 11, letterSpacing: '.2em' }}>THE CUBE HAS CHOSEN ITS CHAMPION.</div>
       <div className="champname">{nameOf(s.champion)}</div>
-      {r && <div className="mono" style={{ fontSize: 12, color: '#C9D2DC' }}>{s.league?.kind === 'swiss' ? 'SWISS' : 'LEAGUE'} {r.won}W {r.drawn}D {r.lost}L // {r.points} PTS // {swissOnly ? 'BEST RECORD' : 'UNDEFEATED IN ELIMINATION'}</div>}
+      {r && <div className="mono" style={{ fontSize: 12, color: '#C9D2DC' }}>{s.league?.kind === 'swiss' ? 'SWISS' : s.league?.kind === 'groups' ? 'GROUPS' : 'LEAGUE'} {r.won}W {r.drawn}D {r.lost}L // {r.points} PTS // {swissOnly ? 'BEST RECORD' : 'UNDEFEATED IN ELIMINATION'}</div>}
       {!r && s.format === 'single_elim' && <div className="mono" style={{ fontSize: 12, color: '#C9D2DC' }}>{`SINGLE ELIMINATION // ${s.ko?.el?.rounds ?? ''} ROUNDS // NEVER LOST A MATCH`}</div>}
+      {!r && s.format === 'double_elim' && (() => {
+        const lost = [...Object.values(s.ko?.em ?? {}), s.ko?.final].filter((m) => m && m.status === 'completed' && (m.a === s.champion || m.b === s.champion) && m.winner !== s.champion).length;
+        return <div className="mono" style={{ fontSize: 12, color: '#C9D2DC' }}>{`DOUBLE ELIMINATION // ${lost ? 'CAME BACK FROM ONE LOSS' : 'NEVER LOST A MATCH'}`}</div>;
+      })()}
       <button className="btn" style={{ alignSelf: 'stretch', marginTop: 8 }} onClick={onNew}>New protocol</button>
     </div>
   );

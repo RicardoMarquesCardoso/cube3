@@ -125,7 +125,7 @@ export async function handle(raw: unknown, store: Store, env: Env): Promise<Resp
   return fail('BAD_REQUEST');
 }
 
-const MATCH_ID = /^(r\d{1,2}t\d{1,2}|sf1|sf2|final|po\d{1,2}_\d{1,2}|e\d_\d{1,2})$/;
+const MATCH_ID = /^(r\d{1,2}t\d{1,2}|sf1|sf2|final|gf2|po\d{1,2}_\d{1,2}|[ewl]\d_\d{1,2})$/;
 /** the running match with this id (current league round or knockout), or null */
 function findLive(s: EventState, id: string): Playable | null {
   let m: (Playable & { round?: number }) | null | undefined = null;

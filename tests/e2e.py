@@ -92,7 +92,7 @@ with sync_playwright() as pw:
     shot(pages[0], '06b-format-help-swiss')
     pages[0].get_by_role('button', name='Got it').click()
     pages[0].get_by_role('button', name='How SINGLE ELIMINATION works').click()
-    wait_text(pages[0], 'RANDOM DRAW'); shot(pages[0], '06c-format-help-elim')
+    wait_text(pages[0], 'ACROSS THE TABLE'); shot(pages[0], '06c-format-help-elim')
     pages[0].get_by_role('button', name='Got it').click()
     for p in pages: p.locator('button.opt', has_text='CHAMPIONS LEAGUE').click()
     for p in pages: wait_text(p, 'PROTOCOL SELECTED'); skip_overlay(p)

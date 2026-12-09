@@ -9,7 +9,7 @@
 // Comments only on what is confirmed. Silence on administrative actions (operator overrides, cancel, settings).
 import type { EventState } from './engine';
 import type { KoMatch } from '../domain/knockout';
-import { koAll, rankRows } from './engine';
+import { koAll, rankRows, koLoserOut, isLastMatch } from './engine';
 import { commentary } from './commentary';
 import { passDirection } from '../domain/draft';
 import { nameOf, isBot } from '../domain/profiles';
@@ -304,7 +304,7 @@ export function cuesFor(prev: EventState | null, next: EventState, now: number):
 
   // knockout set-up
   const k = next.ko;
-  if (k && !k.el) {
+  if (k && !k.el && !k.de) {
     if (k.po && !prev.ko?.po) add('tiebreak', 'TIEBREAK');
     const semis = !!(k.sf1 || k.sf2);
     if (semis && !(prev.ko?.sf1 || prev.ko?.sf2)) add('cut', 'CUT');
@@ -330,10 +330,10 @@ export function cuesFor(prev: EventState | null, next: EventState, now: number):
         continue;
       }
       const km: KoMatch | undefined = koByKey.get(ref);
-      if (km && km.key !== 'final') { const w = winnerOf(km); if (w) add(l.key, 'KO_ELIMINATED', { player: w === km.a ? km.b : km.a }); }
+      if (km && !isLastMatch(next, km) && (koLoserOut(next, km) || km.key.startsWith('po'))) { const w = winnerOf(km); if (w) add(l.key, 'KO_ELIMINATED', { player: w === km.a ? km.b : km.a }); }
     } else if (kind === 'r') {
       const top = rankRows(next).filter((x) => x.rank === 1);
-      if (top.length === 1) add(l.key, 'ROUND_COMPLETE', { player: top[0].id });
+      if (top.length === 1 && next.league?.kind !== 'groups') add(l.key, 'ROUND_COMPLETE', { player: top[0].id });
     } else if (kind === 'in') add(l.key, 'QUALIFIED', { player: ref });
     else if (kind === 'out') add(l.key, 'ELIMINATED_MATH', { player: ref });
     else if (kind === 'sd') add(l.key, 'SUDDEN_DEATH');

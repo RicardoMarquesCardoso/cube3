@@ -9,7 +9,9 @@ import { formatName, cutFor, tiebreakShort, describeFormat, FormatId } from '../
 import { advanceOdds, oddsLabel } from '../domain/odds';
 import { roundName } from '../domain/bracket';
 import { dirLabel, passDirection, pickIndex, totalPicks } from '../domain/draft';
-import type { Match } from '../domain/league';
+import { sittingOut, type Match } from '../domain/league';
+import { groupTables, GROUP_NAMES } from '../domain/groups';
+import { deColumns } from '../domain/double';
 import type { SwissStanding } from '../domain/swiss';
 import { photoOf, tone, Background } from './Fx';
 import { qrMatrix, qrPath } from '../domain/qr';
@@ -320,7 +322,7 @@ function TvDeck({ s, now }: { s: EventState; now: number }) {
         <div className="tv-kicker">DECKBUILDING · NO TIME LIMIT</div>
         <div className="tv-dk-clock">{clock(now - dk.startedAt)}</div>
         <div className="tv-dk-bar" style={{ gridTemplateColumns: `repeat(${N}, minmax(0, 1fr))` }}>{order.map((p, i) => <i key={p} className={i < done ? 'on' : ''} />)}</div>
-        <div className="tv-dr-status">{done}/{N} READY · {s.format === 'single_elim' ? 'THE DRAW' : 'ROUND 1'} STARTS WHEN EVERYONE IS READY</div>
+        <div className="tv-dr-status">{done}/{N} READY · {s.format === 'single_elim' || s.format === 'double_elim' || s.format === 'groups' ? 'THE DRAW' : 'ROUND 1'} STARTS WHEN EVERYONE IS READY</div>
       </div>
       <div className="tv-dk-row">{order.map((p) => {
         const r = dk.ready[p];
@@ -393,9 +395,9 @@ const SPOT_MIN_MS = 20000;
 function TvLeague({ s, now, lives }: { s: EventState; now: number; lives: net.EventLives }) {
   const L = s.league!, r = L.round + 1, f = s.format ?? 'champions', swiss = L.kind === 'swiss';
   const cur = L.matches.filter((m) => m.round === r);
-  const bye = L.schedule[L.round]?.bye;
+  const sit = sittingOut(L.schedule[L.round]), groups = L.kind === 'groups';
   const rows = rankRows(s), cut = Math.max(1, cutFor(f, s.players.length));
-  const odds = swiss ? null : advanceOdds(s.players, L.schedule, L.matches, cut, lives);
+  const odds = swiss || groups ? null : advanceOdds(s.players, L.schedule, L.matches, cut, lives);
   const feed = useMemo(() => feedOf(cur.map((m): FeedMatch => ({ ...m, tag: `T${m.table}` })), lives, nameOf, 5), [cur, lives]); // eslint-disable-line
   const spot = useRef<{ id: string; since: number } | null>(null);
   const best = [...cur].sort((a, b) => tension(b, lives[b.id]) - tension(a, lives[a.id]) || a.table - b.table)[0];
@@ -404,16 +406,16 @@ function TvLeague({ s, now, lives }: { s: EventState; now: number; lives: net.Ev
   const sp = cur.find((m) => m.id === spot.current?.id) ?? best;
   const others = cur.filter((m) => m !== sp);
   const edge = (m: Match) => { const l = lives[m.id], n = (m.games?.length ?? 0) + 1; return m.status === 'in_progress' && !!l && l.game === n && Math.min(l.life[0], l.life[1]) <= EDGE; };
-  const next = r < totalRounds(L) ? `NEXT: ROUND ${r + 1}` : cut > 1 ? `NEXT: TOP ${cut}` : 'LAST ROUND';
+  const next = r < totalRounds(L) ? `NEXT: ROUND ${r + 1}` : groups ? 'NEXT: SEMIFINALS' : cut > 1 ? `NEXT: TOP ${cut}` : 'LAST ROUND';
   return (
     <div className="tv-tour">
       <div className="tv-roundbar">
-        <b>{swiss ? 'SWISS ' : ''}ROUND {r}/{totalRounds(L)}</b>
+        <b>{swiss ? 'SWISS ' : groups ? 'GROUP ' : ''}ROUND {r}/{totalRounds(L)}</b>
         <div className="tv-rb-segs" style={{ gridTemplateColumns: `repeat(${Math.max(1, cur.length)}, minmax(0, 1fr))` }}>{cur.map((m) => {
           const st = m.status === 'completed' ? 'done' : edge(m) ? 'edge' : m.status === 'in_progress' ? 'live' : m.status === 'awaiting_confirmation' ? 'conf' : 'wait';
           return <div key={m.id} className={`tv-rb ${st}`}><i /><span>T{m.table} · {({ done: 'DONE', edge: 'EDGE', live: 'LIVE', conf: 'CONFIRMING', wait: 'AWAITING' } as Record<string, string>)[st]}</span></div>;
         })}</div>
-        <span>{bye ? `BYE // ${nameOf(bye)} · ` : ''}{next}</span>
+        <span>{sit.length ? `BYE // ${sit.map(nameOf).join(' · ')} · ` : ''}{next}</span>
       </div>
       <div className="tv-tour-body">
         <section className="tv-tour-left">
@@ -421,6 +423,17 @@ function TvLeague({ s, now, lives }: { s: EventState; now: number; lives: net.Ev
           {others.length > 0 && <div className="tv-minis" style={{ gridTemplateColumns: `repeat(${Math.min(4, others.length)}, minmax(0, 1fr))` }}>{others.map((m) => <TvMini key={m.id} m={m} live={lives[m.id]} now={now} />)}</div>}
         </section>
         <section className="tv-tour-right">
+          {groups ? groupTables(L.groups!, L.matches, nameOf).map((g, gi) => (
+            <div key={gi} className="tv-std">
+              <div className="tv-std-row head"><span>{GROUP_NAMES[gi]}</span><span>GROUP {GROUP_NAMES[gi]}</span><span>W-D-L</span><span>PTS</span><span>GD</span></div>
+              {g.map((x, i) => (
+                <div key={x.id} className={`tv-std-row ${i < 2 ? 'top' : ''} ${i === (L.groups!.length === 3 ? 0 : 1) ? 'cut' : ''}`}>
+                  <span>{x.rank}{x.shared ? '=' : ''}</span><span className="nm"><Face id={x.id} size={32} lit={i < 2} />{nameOf(x.id)}</span>
+                  <span>{x.won}-{x.drawn}-{x.lost}</span><b>{x.points}</b><span>{x.gameDiff > 0 ? `+${x.gameDiff}` : x.gameDiff}</span>
+                </div>
+              ))}
+            </div>
+          )) : (
           <div className="tv-std">
             <div className="tv-std-row head"><span>#</span><span>SUBJECT</span><span>W-D-L</span><span>PTS</span><span>{swiss ? 'BH' : 'ADV'}</span></div>
             {rows.map((x, i) => {
@@ -434,7 +447,7 @@ function TvLeague({ s, now, lives }: { s: EventState; now: number; lives: net.Ev
               );
             })}
             <div className="tv-note">{odds ? `ADV // CHANCE TO MAKE TOP ${cut} · LIVE · ` : ''}{tiebreakShort(f)}</div>
-          </div>
+          </div>)}
           <TvFeed items={feed} />
         </section>
       </div>
@@ -519,14 +532,20 @@ function TvKo({ s, now, lives }: { s: EventState; now: number; lives: net.EventL
   const kl = useMemo(() => Object.fromEntries(all.map((m) => [m.key, { ...m, id: m.key }])), [all]); // eslint-disable-line
   const feed = useMemo(() => feedOf(all.map((m): FeedMatch => ({ ...m, id: m.key, tag: koTag(s, m.key) })), lives, nameOf, 6), [kl, lives]); // eslint-disable-line
   let groups: { title: string; ms: KoMatch[] }[];
-  if (k.el) {
+  if (k.de) {
+    // seven columns do not fit: the rounds still being played, and only their unfinished matches when crowded
+    const cols = deColumns(k.de.size).map((col) => ({ title: col.title, ms: col.keys.map((key) => (key === 'final' ? k.final : k.em?.[key])).filter(Boolean) as KoMatch[] })).filter((g) => g.ms.length);
+    const open = cols.filter((g) => g.ms.some((m) => m.status !== 'completed'));
+    const crowded = open.reduce((n, g) => n + g.ms.length, 0) > 4;
+    groups = open.length ? open.map((g) => ({ ...g, ms: crowded ? g.ms.filter((m) => m.status !== 'completed') : g.ms })) : cols.slice(-2);
+  } else if (k.el) {
     groups = Array.from({ length: k.el.rounds }, (_, i) => i + 1).map((r) => ({
       title: roundName(k.el!.size, r),
       ms: r === k.el!.rounds ? (k.final ? [k.final] : []) : Object.values(k.em ?? {}).filter((m) => m.key.startsWith(`e${r}_`)),
     })).filter((g) => g.ms.length);
   } else {
     groups = [
-      ...(k.po ? [{ title: k.po.cut === 1 ? 'TITLE TIEBREAK' : 'TIEBREAK', ms: Object.values(k.tb ?? {}) }] : []),
+      ...(k.po ? [{ title: k.po.cut === 1 ? 'TITLE TIEBREAK' : k.gc ? 'GROUP TIEBREAKS' : 'TIEBREAK', ms: Object.values(k.tb ?? {}) }] : []),
       ...(k.sf1 || k.sf2 ? [{ title: 'SEMIFINALS', ms: [k.sf1, k.sf2].filter(Boolean) as KoMatch[] }] : []),
       ...(k.final ? [{ title: 'FINAL', ms: [k.final] }] : []),
     ];
@@ -553,7 +572,8 @@ function koTag(s: EventState, key: string) {
   if (key === 'sf1' || key === 'sf2') return key.toUpperCase();
   if (key.startsWith('po')) return 'TB';
   const l = koLabel(s, key);
-  return l.split(' ').map((w) => (/^\d+$/.test(w) ? w : w[0])).join('');
+  if (key === 'gf2') return 'GF2';
+  return l.split(' ').filter((w) => w !== '·').map((w) => (/^\d+$/.test(w) ? w : w[0])).join('');
 }
 /** End of the event: the champion first, then it alternates with the recap. */
 // End of the event (08/12): the champion for 30 s (option A, coronation), then the recap in three pages

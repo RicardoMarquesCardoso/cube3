@@ -7,7 +7,7 @@
 //           to the champion screen instead).
 // Pure: derived from two consecutive states, keyed so each moment happens once. Only confirmed results.
 import type { EventState } from './engine';
-import { rankRows, koAll } from './engine';
+import { rankRows, koAll, koLoserOut, isLastMatch } from './engine';
 import type { GameRec } from '../domain/league';
 import type { KoMatch } from '../domain/knockout';
 import { advanceOdds } from '../domain/odds';
@@ -58,7 +58,7 @@ export function momentsFor(prev: EventState | null, next: EventState, now: numbe
   if (fresh.length && next.league) {
     const cut = Math.max(1, cutFor(next.format ?? 'champions', next.players.length));
     const rb = rankRows(prev), ra = rankRows(next);
-    const champions = next.league.kind !== 'swiss';
+    const champions = next.league.kind !== 'swiss' && next.league.kind !== 'groups';
     // the TV can skip states (polling): the previous one may be from before the league existed
     const ob = champions && prev.league ? advanceOdds(prev.players, prev.league.schedule, prev.league.matches, cut) : null;
     const oa = champions ? advanceOdds(next.players, next.league.schedule, next.league.matches, cut) : null;
@@ -96,7 +96,7 @@ export function momentsFor(prev: EventState | null, next: EventState, now: numbe
     if (g === 2 && pg < 2 && wa === 1 && m.status !== 'completed') {
       out.push({ kind: 'sudden', key: `sd:${m.key}`, at: now, a: m.a, b: m.b, aLife: lastLife(m.games, m.a, m.a), bLife: lastLife(m.games, m.a, m.b), label: m.key });
     }
-    if (m.status === 'completed' && p && p.status !== 'completed' && m.key !== 'final') {
+    if (m.status === 'completed' && p && p.status !== 'completed' && !isLastMatch(next, m) && (koLoserOut(next, m) || m.key.startsWith('po'))) {
       const w = koWinner(m); if (!w) continue;
       const l = w === m.a ? m.b : m.a;
       const row = rankRows(next).find((x) => x.id === l);

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Sim } from './helpers';
+import { Sim, seeded } from './helpers';
 import { ROSTER } from '../src/domain/profiles';
 import { advance, hasDue, EventState, koAll, rankRows, seededRng, TRANSFER_MS } from '../src/shared/engine';
 import { totalPicks } from '../src/domain/draft';
@@ -97,7 +97,7 @@ for (const n of [4, 5, 8, 10]) {
     s = await votes(sim, ps, () => 'VINTAGE');
     assert.equal(s.cube, 'VINTAGE');
     s = await sim.must(ps[1], { type: 'toFormatVote' });
-    assert.deepEqual(s.vote!.options, ['champions', 'swiss_top4', 'swiss', 'single_elim']);
+    assert.deepEqual(s.vote!.options, ['champions', 'swiss_top4', 'swiss', ...(n >= 6 ? ['groups'] : []), 'single_elim', ...(n <= 8 ? ['double_elim'] : [])]);
     s = await chooseFormat(sim, 'champions');
     assert.equal(s.format, 'champions'); assert.equal(s.vote!.by, 'subjects');
     s = await sim.must(ps[2], { type: 'toSeating' });
@@ -801,4 +801,148 @@ test('TV central: the operator links a code shown on the TV; only the operator c
   assert.deepEqual(s.centrals, ['K7Q4MX']);
   s = await sim.must('gui', { type: 'hostUnlinkCentral', code: 'K7Q4MX' });
   assert.deepEqual(s.centrals, []);
+});
+
+// ───────── double elimination and groups (decided 09/12) ─────────
+const lossesOf = (ms: { a: string; b: string; winner?: string; status: string }[]) => {
+  const l = new Map<string, number>();
+  for (const m of ms) if (m.status === 'completed' && m.winner) { const x = m.winner === m.a ? m.b : m.a; l.set(x, (l.get(x) ?? 0) + 1); }
+  return l;
+};
+for (const n of [4, 5, 6, 7, 8]) {
+  test(`double elimination with ${n} players: two lives, grand final, one champion`, async () => {
+    const sim = new Sim();
+    await toFormat(sim, n, 'double_elim');
+    let s = await sim.state();
+    assert.equal(s.phase, 'ko'); assert.ok(s.ko!.de);
+    assert.equal(s.ko!.de!.size, n <= 4 ? 4 : 8);
+    assert.deepEqual([...s.ko!.de!.seeds].sort(), [...s.players].sort());
+    s = await playAllKo(sim);
+    assert.equal(s.phase, 'champion');
+    const all = koAll(s.ko), losses = lossesOf(all);
+    for (const p of s.players) {
+      if (p === s.champion) assert.ok((losses.get(p) ?? 0) <= 1, 'the champion lost at most once');
+      else assert.equal(losses.get(p), 2, `${p} is out after exactly two losses`);
+    }
+    // nobody plays after their second loss
+    const order = sim.store.telemetry.filter((t) => t.type === 'match_completed').map((t) => koAll(s.ko).find((m) => m.key === t.data.match)!);
+    assert.equal(order.length, all.length);
+    const seen = new Map<string, number>();
+    for (const m of order) {
+      for (const p of [m.a, m.b]) assert.ok((seen.get(p) ?? 0) < 2, `${p} played after being eliminated`);
+      const l = m.winner === m.a ? m.b : m.a; seen.set(l, (seen.get(l) ?? 0) + 1);
+    }
+    assert.equal(all.length, 2 * n - 2 + (s.ko!.em?.gf2 ? 1 : 0));
+  });
+}
+test('double elimination: the lower champion wins the grand final → grand final 2', async () => {
+  const sim = new Sim();
+  await toFormat(sim, 4, 'double_elim');
+  let s = await sim.state();
+  for (let guard = 0; guard < 30 && s.phase === 'ko'; guard++) {
+    const m = koAll(s.ko).find((x) => x.status !== 'completed')!;
+    if (m.status === 'ready') { s = await sim.must(m.a, { type: 'matchStart', id: m.key }); continue; }
+    // the lower-bracket player (b) wins the grand final; elsewhere a wins
+    const w = m.key === 'final' ? m.b : m.a, l = w === m.a ? m.b : m.a;
+    await sim.must(m.a, { type: 'gameEnd', id: m.key, loser: l });
+    await sim.must(m.a, { type: 'gameEnd', id: m.key, loser: l });
+    s = await sim.must(m.b, { type: 'matchConfirm', id: m.key });
+    if (m.key === 'final') {
+      assert.equal(s.phase, 'ko', 'no champion after the first grand final');
+      assert.ok(s.ko!.em!.gf2); assert.deepEqual([s.ko!.em!.gf2.a, s.ko!.em!.gf2.b], [m.a, m.b]);
+    }
+  }
+  assert.equal(s.phase, 'champion');
+  assert.equal(s.champion, s.ko!.em!.gf2.winner);
+});
+test('elimination round 1 follows the draft table: seat k plays seat k + 4 (8 players)', async () => {
+  for (const f of ['single_elim', 'double_elim']) {
+    const sim = new Sim();
+    await toFormat(sim, 8, f);
+    const s = await sim.state(), seats = s.seats;
+    const r1 = Object.values(s.ko!.em ?? {}).filter((m) => /^[ew]1_/.test(m.key)).map((m) => [m.a, m.b].sort().join('|')).sort();
+    const across = [0, 1, 2, 3].map((k) => [seats[k], seats[k + 4]].sort().join('|')).sort();
+    assert.deepEqual(r1, across, f);
+  }
+});
+test('elimination round 1 with byes: byes drawn, the others meet across the remaining table (6 players)', async () => {
+  const { seatSeeds, seedOrder } = await import('../src/domain/bracket');
+  const seats = ['A', 'B', 'C', 'D', 'E', 'F'];
+  const seeds = seatSeeds(seats, seats, 8, seeded(5));
+  assert.deepEqual([...seeds].sort(), seats);
+  const byes = seeds.slice(0, 2), rest = seats.filter((p) => !byes.includes(p));
+  const so = seedOrder(8), pairs: string[] = [];
+  for (let i = 0; i < 8; i += 2) { const a = seeds[so[i] - 1], b = seeds[so[i + 1] - 1]; if (a && b) pairs.push([a, b].sort().join('|')); }
+  assert.deepEqual(pairs.sort(), [0, 1].map((k) => [rest[k], rest[k + 2]].sort().join('|')).sort());
+});
+test('double elimination is only offered with 4–8 players; groups from 6', async () => {
+  const { formatValidFor } = await import('../src/domain/event');
+  for (let n = 4; n <= 10; n++) {
+    assert.equal(formatValidFor('double_elim', n), n <= 8);
+    assert.equal(formatValidFor('groups', n), n >= 6);
+  }
+});
+for (const n of [6, 7, 8, 9, 10]) {
+  test(`groups with ${n} players: group round robins, then crossed semifinals and final`, async () => {
+    const { groupSizes, groupTables } = await import('../src/domain/groups');
+    const sim = new Sim();
+    await toFormat(sim, n, 'groups');
+    let s = await sim.state();
+    const L = s.league!;
+    assert.equal(L.kind, 'groups');
+    assert.deepEqual(L.groups!.map((g) => g.length), groupSizes(n));
+    assert.deepEqual(L.groups!.flat().sort(), [...s.players].sort());
+    for (let r = 0; r < 12 && s.phase === 'league'; r++) { await playRound(sim); s = await sim.must(s.players[0], { type: 'nextRound' }); }
+    assert.equal(s.phase, 'ko');
+    const groups = s.league!.groups!;
+    // every match inside a group; everyone met everyone of their group once
+    for (const m of s.league!.matches) assert.ok(groups.some((g) => g.includes(m.a) && g.includes(m.b)), 'no match across groups');
+    assert.equal(s.league!.matches.length, groups.reduce((t, g) => t + (g.length * (g.length - 1)) / 2, 0));
+    s = await playAllKo(sim);
+    assert.equal(s.phase, 'champion');
+    const sf = [s.ko!.sf1!, s.ko!.sf2!];
+    const gOf = (p: string) => groups.findIndex((g) => g.includes(p));
+    for (const m of sf) assert.notEqual(gOf(m.a), gOf(m.b), 'semifinals never inside one group');
+    const q = sf.flatMap((m) => [m.a, m.b]);
+    const tables = groupTables(groups, s.league!.matches);
+    if (!s.ko!.po) {
+      // without tiebreaks: the group winners are through, and (2 groups) the 2nds too
+      for (const t of tables) assert.ok(q.includes(t[0].id));
+      if (groups.length === 2) for (const t of tables) assert.ok(q.includes(t[1].id));
+    }
+    assert.ok(s.ko!.gc!.tag);
+  });
+}
+test('groups: a shared 2nd place goes to a tiebreak inside the group', async () => {
+  const sim = new Sim();
+  await toFormat(sim, 6, 'groups');
+  let s = await sim.state();
+  // every match 1–1: in each group of 3 all are level → 3 tied for 2 slots
+  for (let r = 0; r < 6 && s.phase === 'league'; r++) {
+    const L = s.league!;
+    for (const m of L.matches.filter((x) => x.round === L.round + 1)) {
+      await sim.must(m.a, { type: 'matchStart', id: m.id });
+      await sim.must(m.a, { type: 'gameEnd', id: m.id, loser: m.a });
+      await sim.must(m.a, { type: 'gameEnd', id: m.id, loser: m.b });
+      await sim.must(m.a, { type: 'matchConfirm', id: m.id });
+    }
+    s = await sim.must(s.players[0], { type: 'nextRound' });
+  }
+  assert.equal(s.phase, 'ko'); assert.ok(s.ko!.po); assert.equal(s.ko!.po!.grp, 0); assert.equal(s.ko!.po!.spots, 2);
+  assert.ok(!s.ko!.sf1, 'no semifinals before the tiebreaks');
+  s = await playAllKo(sim);
+  assert.equal(s.phase, 'champion');
+  const groups = s.league!.groups!;
+  for (const g of groups) assert.equal([s.ko!.sf1!, s.ko!.sf2!].flatMap((m) => [m.a, m.b]).filter((p) => g.includes(p)).length, 2, 'two from each group');
+});
+test('groups: the best 2nd of three groups — points, game difference, then a tiebreak', async () => {
+  const { bestSecond, groupSemis, rankWinners } = await import('../src/domain/groups');
+  const row = (id: string, points: number, gameDiff: number) => ({ id, played: 2, won: 0, drawn: 0, lost: 0, points, gameDiff, h2h: 0, rank: 2, shared: false });
+  assert.deepEqual(bestSecond([row('a', 3, 0), row('b', 4, -1), row('c', 3, 2)]), { best: 'b', tied: [] });
+  assert.deepEqual(bestSecond([row('a', 3, 1), row('b', 3, 1), row('c', 3, 0)]), { best: null, tied: ['a', 'b'] });
+  assert.deepEqual(rankWinners([row('A1', 4, 1), row('B1', 6, 0), row('C1', 4, 2)]), ['B1', 'C1', 'A1']);
+  const groups = [['A1', 'A2', 'A3'], ['B1', 'B2', 'B3'], ['C1', 'C2', 'C3']], q = [['A1', 'A2'], ['B1', 'B2'], ['C1', 'C2']];
+  // best 2nd from the best winner's group → best winner plays the 3rd winner
+  assert.deepEqual(groupSemis(groups, q, 'B2', ['B1', 'C1', 'A1']).pairs, [['B1', 'A1'], ['C1', 'B2']]);
+  assert.deepEqual(groupSemis(groups, q, 'A2', ['B1', 'C1', 'A1']).pairs, [['B1', 'A2'], ['C1', 'A1']]);
 });
