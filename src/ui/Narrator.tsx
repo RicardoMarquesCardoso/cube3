@@ -34,13 +34,15 @@ function playClip(id: string): Promise<boolean> {
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export interface NarratorView { caption: string; speaking: boolean }
+/** The opening line (PROTOCOL_OPEN) is queued or being said: the TV keeps the lobby on screen until it ends. */
+const HOLD_CAP_MS = 20000; // never hold the vote screen longer than this
 
 /**
  * Feeds the voice from the event. `state` is the last committed state; `now` the server clock.
  * Sound plays only when `audible` (VOICE ON, after the first click on the TV page); without sound the bubble
  * still shows each announcement for as long as its recordings last.
  */
-export function useNarrator(state: EventState | null, now: number, audible: boolean): NarratorView | null {
+export function useNarrator(state: EventState | null, now: number, audible: boolean): { view: NarratorView | null; holdLobby: boolean } {
   const prev = useRef<EventState | null>(null);
   const latest = useRef<EventState | null>(null);
   const said = useRef(new Set<string>());
@@ -49,6 +51,7 @@ export function useNarrator(state: EventState | null, now: number, audible: bool
   const lastEnd = useRef(0);
   const busy = useRef(false);
   const [cur, setCur] = useState<{ caption: string; ended: number | null } | null>(null);
+  const [hold, setHold] = useState(0); // when the opening line was queued (0 = not holding)
   latest.current = state;
 
   // new announcements: on every new state, and every second in the draft (the pick timer)
@@ -56,8 +59,6 @@ export function useNarrator(state: EventState | null, now: number, audible: bool
   useEffect(() => {
     if (!state) { prev.current = null; return; }
     if (prev.current && prev.current.id !== state.id) { prev.current = null; said.current.clear(); }
-    // the lobby screen has no narrator: nothing is said there, and nothing is saved for later
-    if (state.phase === 'lobby') { prev.current = state; queue.current = []; return; }
     const cs = cuesFor(prev.current, state, now);
     prev.current = state;
     let changed = false;
@@ -65,6 +66,7 @@ export function useNarrator(state: EventState | null, now: number, audible: bool
       if (said.current.has(c.key)) continue; // announced already: never twice
       said.current.add(c.key);
       if (c.prio === 4) queue.current = []; // the champion: nothing older is worth saying any more
+      if (c.cue === 'PROTOCOL_OPEN') setHold(Date.now());
       queue.current.push(render(c, Math.random, hist.current)); changed = true;
     }
     if (changed) saveHistory(hist.current);
@@ -76,7 +78,7 @@ export function useNarrator(state: EventState | null, now: number, audible: bool
     if (busy.current) return;
     const { line, rest } = nextFrom(queue.current, now, lastEnd.current);
     queue.current = rest;
-    if (!line) return;
+    if (!line) { if (hold && !queue.current.some((x) => x.cue === 'PROTOCOL_OPEN')) setHold(0); return; } // dropped: stop holding
     if (!stillDue(line, latest.current)) return; // e.g. the late player picked meanwhile: cancelled
     busy.current = true;
     const t0 = Date.now(), n0 = now;
@@ -88,7 +90,8 @@ export function useNarrator(state: EventState | null, now: number, audible: bool
         if (have) {
           for (const [i, id] of part.clips.entries()) {
             if (!have.has(id)) { console.warn('voice: not installed', id); continue; }
-            await playClip(id);
+            // blocked (no click on the page yet) or failed: keep the words up as long as the recording lasts
+            if (!(await playClip(id))) await wait(Math.max(1500, lengthMs([id])));
             if (i < part.clips.length - 1) await wait(120); // name → line: one sentence
           }
           if (pi < line.parts.length - 1) await wait(300);
@@ -97,12 +100,13 @@ export function useNarrator(state: EventState | null, now: number, audible: bool
       const t = Date.now();
       lastEnd.current = n0 + (t - t0); busy.current = false;
       setCur((c) => (c ? { ...c, ended: t } : c));
+      if (line.cue === 'PROTOCOL_OPEN') setHold(0);
     })();
   }, [now, audible]);
 
-  if (!cur) return null;
-  if (cur.ended && Date.now() - cur.ended > HOLD_MS) return null;
-  return { caption: cur.caption, speaking: !cur.ended };
+  const holdLobby = hold > 0 && Date.now() - hold < HOLD_CAP_MS;
+  if (!cur || (cur.ended && Date.now() - cur.ended > HOLD_MS)) return { view: null, holdLobby };
+  return { view: { caption: cur.caption, speaking: !cur.ended }, holdLobby };
 }
 
 /** The narrator bubble: appears while THE CUBE speaks, with a voice meter and the words being said. */

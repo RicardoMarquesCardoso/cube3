@@ -53,7 +53,7 @@ with sync_playwright() as pw:
     phone.get_by_role('button', name='Enter the Cube').click()
     phone.locator('button.pcard', has_text='GUI').click(); phone.get_by_role('button', name='Lock in').click()
     wait_text(phone, 'AWAITING SUBJECTS'); skip_overlay(phone)
-    for _ in range(5): act(phone, {'type': 'hostAddBot'})
+    act(phone, {'type': 'hostAddBot'})   # 2 in the lobby; the rest join once the TV is linked
 
     # the TV shows its code; the operator links it in OPS → LINK CENTRAL
     tv.goto(f'{BASE}/?api={BASE}#central')
@@ -72,7 +72,7 @@ with sync_playwright() as pw:
     tv.screenshot(path=f'{SHOTS}/tv-02-lobby.png')
     tv.mouse.click(5, 5)  # first click unlocks audio (sound and voice are on by default since cca6f11)
     # THE CUBE: the narrator strip says its first line when the TV links, typed in light red
-    # (no narrator on the lobby screen since 8d8000a: the first line shows once the election starts)
+    # (09/12: the lobby speaks once, when the 3rd player joins; the election opens with one line, the lobby held until it ends)
     heard = []
     def narr(tag):
         n = tv.locator('.tv-narr.on .tv-narr-cap')
@@ -97,7 +97,27 @@ with sync_playwright() as pw:
             if s['vote']['phase'] == 'open' and not s['vote']['cast'].get('gui'):
                 s = act(phone, {'type': 'castVote', 'choice': choice if choice in s['vote']['options'] else s['vote']['options'][0]})
         return s
-    act(phone, {'type': 'startVote'}); vote('MODERN')
+    for _ in range(4): act(phone, {'type': 'hostAddBot'})
+    for _ in range(60):   # welcome + purpose (~12 s), said in the lobby
+        narr('lobby')
+        if any('deserves to remain' in h for h in heard): break
+        time.sleep(0.4)
+    assert any('participation has been anticipated' in h for h in heard) and any('deserves to remain' in h for h in heard), heard
+    assert 'SCAN TO JOIN' in tv.locator('.tv-main').inner_text()
+    tv.screenshot(path=f'{SHOTS}/tv-02-lobby-welcome.png')
+    time.sleep(9)   # let the welcome end
+    act(phone, {'type': 'startVote'})
+    held = False
+    for _ in range(12):   # the opening line plays over the lobby; the vote screen comes after it
+        if 'accounted for' in (narr('open') or ''):
+            held = 'SCAN TO JOIN' in tv.locator('.tv-main').inner_text(); break
+        time.sleep(0.3)
+    assert held, ('the lobby is held during the opening line', heard)
+    for _ in range(40):
+        if 'SCAN TO JOIN' not in tv.locator('.tv-main').inner_text(): break
+        time.sleep(0.3)
+    assert 'SCAN TO JOIN' not in tv.locator('.tv-main').inner_text(), 'the vote screen follows the line'
+    vote('MODERN')
     wait_text(tv, 'SELECTED:'); time.sleep(0.5); tv.screenshot(path=f'{SHOTS}/tv-03-vote.png')
     act(phone, {'type': 'toFormatVote'}); vote(os.environ.get('CUBE3_FORMAT', 'champions'))
     act(phone, {'type': 'toSeating'})
@@ -178,7 +198,8 @@ with sync_playwright() as pw:
         narr('champion'); time.sleep(0.5)
     tv.screenshot(path=f'{SHOTS}/tv-10-champion.png')
     print('THE CUBE said:', len(heard), 'lines · recorded clips played:', clips)
-    for c in ['all_players_ready.mp3', 'tournament_start.mp3', 'tournament_welcome.mp3', 'tournament_purpose.mp3', 'draft_format.mp3', 'draft_rules.mp3', 'draft_start.mp3']: assert c in clips, (c, clips)
+    assert 'tournament_start.mp3' not in clips, clips
+    for c in ['all_players_ready.mp3', 'tournament_welcome.mp3', 'tournament_purpose.mp3', 'draft_format.mp3', 'draft_rules.mp3', 'draft_start.mp3']: assert c in clips, (c, clips)
     assert any(c.startswith('pass_left_') for c in clips), clips
     import json, os
     known = set(json.load(open('docs/voice/manifest.json')))

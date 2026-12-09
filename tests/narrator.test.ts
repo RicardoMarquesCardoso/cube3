@@ -52,13 +52,14 @@ test('voice: a whole 8-player event announces each moment once, in order', async
   const states = await fullEvent(8);
   const cues = watch(states), ids = cues.map((c) => c.cue);
   assert.equal(ids[0], 'SYSTEM_ONLINE');
-  for (const c of ['PROTOCOL_OPEN', 'VOTE_RUNOFF', 'VOTE_DONE', 'FORMAT_SET', 'SEATING', 'DRAFT_START', 'BOOSTER_2', 'BOOSTER_3', 'DRAFT_COMPLETE', 'PLAY_START',
+  for (const c of ['LOBBY_WELCOME', 'PROTOCOL_OPEN', 'VOTE_RUNOFF', 'VOTE_DONE', 'FORMAT_SET', 'SEATING', 'DRAFT_START', 'BOOSTER_2', 'BOOSTER_3', 'DRAFT_COMPLETE', 'PLAY_START',
     'ROUND_START', 'MATCH_START', 'ROUND_COMPLETE', 'CUT', 'SEMIFINAL_START', 'FINAL_START', 'SUDDEN_DEATH', 'KO_ELIMINATED', 'PROTOCOL_END'])
     assert.ok(ids.includes(c), `cue ${c} — got ${ids.join(' ')}`);
   assert.ok(ids.includes('CHAMPION') || ids.includes('CHAMPION_UPSET'));
   assert.ok(ids.some((c) => c.startsWith('RESULT')));
   const once = (c: string) => ids.filter((x) => x === c).length;
-  for (const c of ['PROTOCOL_OPEN', 'SEATING', 'DRAFT_START', 'BOOSTER_2', 'BOOSTER_3', 'DRAFT_COMPLETE', 'PLAY_START', 'CUT', 'SEMIFINAL_START', 'FINAL_START', 'PROTOCOL_END']) assert.equal(once(c), 1, c);
+  assert.ok(ids.indexOf('LOBBY_WELCOME') < ids.indexOf('PROTOCOL_OPEN'), 'welcome in the lobby, before the election');
+  for (const c of ['LOBBY_WELCOME', 'PROTOCOL_OPEN', 'SEATING', 'DRAFT_START', 'BOOSTER_2', 'BOOSTER_3', 'DRAFT_COMPLETE', 'PLAY_START', 'CUT', 'SEMIFINAL_START', 'FINAL_START', 'PROTOCOL_END']) assert.equal(once(c), 1, c);
   // the draft speaks at the start of each booster (with the direction), never on every pass
   assert.deepEqual(ids.filter((c) => c.startsWith('PASS_')), ['PASS_LEFT', 'PASS_RIGHT', 'PASS_LEFT']);
   // the pass line comes after its booster opens (on the first pass), never before
@@ -127,8 +128,10 @@ test('names: by player id; a player without a recording gets the line alone', ()
 test('sequences: opening, draft intro, booster change; subtitles are the recordings\' words', () => {
   const h: History = {}, r = seeded(3);
   const o = render({ key: 'o', cue: 'PROTOCOL_OPEN', prio: 3, at: 0 }, r, h);
-  assert.deepEqual(o.clips, ['all_players_ready', 'tournament_welcome', 'tournament_purpose', 'tournament_start']);
-  assert.equal(o.parts.length, 4); assert.equal(o.parts[3].text, 'Very well. Let us begin. I do hope you have something worth observing.');
+  assert.deepEqual(o.clips, ['all_players_ready']);
+  assert.equal(o.parts[0].text, 'Excellent. All specimens are accounted for. We may proceed.');
+  const w = render({ key: 'w', cue: 'LOBBY_WELCOME', prio: 3, at: 0 }, r, h);
+  assert.deepEqual(w.clips, ['tournament_welcome', 'tournament_purpose']); assert.equal(w.parts.length, 2);
   assert.deepEqual(render({ key: 'd', cue: 'DRAFT_START', prio: 3, at: 0 }, r, h).clips, ['draft_format', 'draft_rules', 'draft_start']);
   const b = render({ key: 'b', cue: 'BOOSTER_2', prio: 3, at: 0 }, r, h).clips;
   assert.match(b[0], /^pack_complete_0[123]$/); assert.equal(b[1], 'booster_2_01');

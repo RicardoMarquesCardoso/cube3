@@ -81,12 +81,14 @@ export function Central() {
     }
   }, [snap, sound]);
   // the voice: THE CUBE plays the owner's recordings at the moments of the event (while VOICE is ON)
-  const narr = useNarrator(snap?.state ?? null, net.now(), sound && voice);
+  const { view: narr, holdLobby } = useNarrator(snap?.state ?? null, net.now(), sound && voice);
   // big moments when a match is decided: the player in large, with their own phrase
   const moment = useMoments(snap?.state ?? null, net.now());
 
   const now = net.now();
-  const s = snap ? advance(snap.state, now) : null;
-  if (!s) return <TvLink code={code} />;
+  const live = snap ? advance(snap.state, now) : null;
+  if (!live) return <TvLink code={code} />;
+  // the election opens with THE CUBE's line: the lobby stays on screen until it has been said
+  const s = holdLobby && live.phase === 'vote' ? { ...live, phase: 'lobby' as const } : live;
   return <TvShell s={s} now={now} link={link} lives={lives} lines={lines} narr={narr} moment={moment} banner={banner} voice={voice} onVoice={() => setVoice((x) => !x)} />;
 }

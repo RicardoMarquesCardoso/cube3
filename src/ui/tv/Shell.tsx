@@ -68,7 +68,7 @@ export function TvShell({ s, now, link, lives, lines, narr, moment, banner, voic
         {s.phase === 'cancelled' && <div className="tv-center"><h1>PROTOCOL TERMINATED.</h1></div>}
         {moment.cur && (s.phase === 'league' || s.phase === 'ko') && <TvMoment shown={moment.cur} t={moment.t} s={s} lives={lives} />}
       </main>
-      {s.phase !== 'lobby' && <NarratorStrip view={narr} />}
+      <NarratorStrip view={narr} />
       <footer className="tv-ticker" aria-live="polite">
         {(() => {
           const fresh = lines.filter((l) => now - l.at < 15 * 60000).slice(0, 3);
