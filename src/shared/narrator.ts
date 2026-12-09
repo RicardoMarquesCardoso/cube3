@@ -15,6 +15,11 @@ import { nameOf } from '../domain/profiles';
 import { CLIP } from './voice';
 import { TIMED_CUES } from './voicetime';
 
+/** In a variant: where the player's name recording goes. */
+export const NAME_SLOT = '@name';
+/** In a variant: where the second player's name goes (the loser of a match won, the other side of a draw). */
+export const OTHER_SLOT = '@other';
+
 export type Prio = 1 | 2 | 3 | 4; // low · normal · high · max
 export const PRIO_NAME: Record<Prio, string> = { 1: 'LOW', 2: 'NORMAL', 3: 'HIGH', 4: 'MAX' };
 
@@ -24,6 +29,7 @@ export interface EventDef {
   /** the player's name recording is said first */ name?: boolean;
   /** the recordings that can be said: each variant is a sequence of clip ids, played in order; '@name' = the player's
    * name goes there (a line cut in two, _a and _b), otherwise the name comes first */ variants: string[][];
+  /** the lines without a name slot are said without any name (a draw: both names inside the line, or none) */ bare?: boolean;
 }
 const one = (...ids: string[]) => ids.map((id) => [id]);
 const seq = (n: number, f: (k: number) => string[]) => Array.from({ length: n }, (_, i) => f(i + 1));
@@ -64,13 +70,16 @@ export const EVENTS: EventDef[] = [
   { id: 'PLAY_START', prio: 2, label: 'DECKS LOCKED', when: 'Every deck is ready: the first round is paired.', variants: seq(3, (k) => ['decks_locked', `matches_assigned_${nn(k)}`]) },
   { id: 'ROUND_START', prio: 2, label: 'NEW ROUND', when: 'A new Swiss round is paired (from round 2). Not in Champions League / Groups: their rounds roll.', variants: seq(3, (k) => [`new_round_${nn(k)}`, `matches_assigned_${nn(k)}`]) },
   { id: 'MATCH_START', prio: 1, label: 'MATCHES UNDERWAY', when: 'The first START of a league/Swiss round, or of the first round of an elimination bracket.', variants: seq(3, (k) => [`match_start_${nn(k)}`]) },
-  { id: 'GAME_WIN', prio: 1, name: true, label: 'GAME WON', when: 'Game 1 of a match is won at the table (life or concession, not a manual score). The game that decides a match speaks through its result, game 3 through SUDDEN_DEATH. At most one a minute (src/ui/Narrator.tsx).',
+  { id: 'GAME_WIN', prio: 1, name: true, label: 'GAME WON', when: 'A game is won at the table (life or concession, not a manual score) and the match goes on: game 1, and game 2 of a best-of-3 at 1–1 (where the loser is out, the first 1–1 of a stage says SUDDEN_DEATH instead). Never the game that ends the match: that one speaks through MATCH_WIN / MATCH_DRAW when confirmed. At most one a minute (src/ui/Narrator.tsx).',
     variants: [['game_win_01'], ['game_win_02_a', '@name', 'game_win_02_b'], ['game_win_03_a', '@name', 'game_win_03_b'], ['game_win_04'], ['game_win_05_a', '@name', 'game_win_05_b']] },
-  { id: 'RESULT', prio: 1, label: 'RESULTS', when: 'League match confirmed, ordinary win ("Results registered…": about the round, no name). At most one ordinary result (win or draw) per round.', variants: seq(3, (k) => [`result_${nn(k)}`]) },
+  { id: 'MATCH_WIN', prio: 2, name: true, label: 'MATCH WON', when: 'A match is confirmed with a winner (league, Swiss, groups, and knockout matches where the loser is not out, e.g. the upper bracket). Winner\'s name, then the loser\'s name where the script had {OPPONENT}. Never with an UPSET/COMEBACK/EDGE line, KO_ELIMINATED or CHAMPION for the same match.',
+    variants: seq(5, (k) => [NAME_SLOT, OTHER_SLOT, `match_win_${nn(k)}`]) },
+  { id: 'MATCH_DRAW', prio: 2, name: true, bare: true, label: 'MATCH DRAWN', when: 'A league / Swiss / group match is confirmed 1–1. Both names where the line has them; without both name recordings, one of the lines without names.',
+    variants: [...seq(3, (k) => [`match_draw_${nn(k)}_a`, NAME_SLOT, `match_draw_${nn(k)}_b`, OTHER_SLOT, `match_draw_${nn(k)}_c`]), ['match_draw_04'], ['match_draw_05']] },
+  { id: 'RESULT', prio: 2, label: 'RESULTS', when: 'Fallback of MATCH_WIN when the loser has no name recording (a bot): "Results registered…", no name.', variants: seq(3, (k) => [`result_${nn(k)}`]) },
   { id: 'RESULT_UPSET', prio: 2, name: true, label: 'UPSET', when: 'League match confirmed: the winner had 3+ points fewer before it (winner\'s name first).', variants: one('result_upset_01') },
   { id: 'RESULT_COMEBACK', prio: 2, name: true, label: 'COMEBACK', when: 'League match confirmed: the winner lost game 1 (winner\'s name first).', variants: one('result_comeback_01') },
   { id: 'RESULT_EDGE', prio: 2, name: true, label: 'ON THE EDGE', when: 'League match confirmed: the winner finished on 3 life or less (winner\'s name first).', variants: one('result_edge_01') },
-  { id: 'RESULT_DRAW', prio: 1, label: 'DRAW', when: 'League match confirmed 1–1. At most one ordinary result (win or draw) per round.', variants: one('result_draw_01') },
   { id: 'ROUND_COMPLETE', prio: 1, label: 'ROUND COMPLETE', when: 'The last match of a league/Swiss round is confirmed (rolling leagues: even while later rounds are already being played).', variants: seq(3, (k) => [`round_complete_${nn(k)}`]) },
   { id: 'QUALIFIED', prio: 2, name: true, label: 'QUALIFIED', when: 'A player becomes mathematically sure of the cut (name first).', variants: one('qualified_01') },
   { id: 'ELIMINATED_MATH', prio: 2, name: true, label: 'OUT OF CONTENTION', when: 'A player can no longer make the cut (name first).', variants: [['eliminated_math_01'], ['player_eliminated_01'], ['player_eliminated_02'], ['player_eliminated_03_a', '@name', 'player_eliminated_03_b'], ['player_eliminated_04'], ['player_eliminated_05_a', '@name', 'player_eliminated_05_b']] },
@@ -96,13 +105,15 @@ export const NAME_CLIPS: Record<string, string> = {
   afonso: 'name_afonso', marques: 'name_marques', lagrifa: 'name_lagrifa', marcelo: 'name_marcelo', fantasma: 'name_fantasma',
 };
 /** Recordings installed but not tied to any moment. */
-export const UNASSIGNED: string[] = ['tournament_start']; // owner 09/12: dropped from the opening
+export const UNASSIGNED: string[] = ['tournament_start', 'result_draw_01']; // owner 09/12: dropped from the opening; MATCH_DRAW replaces RESULT_DRAW
 
 // ───────── announcements: what is due between two states ─────────
 export interface Cue {
   /** unique per tournament moment: never said twice */ key: string;
   cue: string; prio: Prio; at: number;
-  /** the player whose name is said first */ player?: string;
+  /** the player whose name is said first (or at the line's '@name') */ player?: string;
+  /** a second player, said at the line's '@other' (the loser of a match won, the other side of a draw) */ other?: string;
+  /** said instead when this key was already said (a second 1–1 in the same stage: a game won, not sudden death) */ fallback?: Cue;
   /** a second announcement said right after, as part of the same one (booster direction) */ then?: string;
   /** still worth saying? checked again just before it plays (pick timeout: cancelled if the player picked) */
   check?: { pack: number; pick: number; player: string };
@@ -147,6 +158,9 @@ export function cuesFor(prev: EventState | null, next: EventState, now: number):
   if (!prev) { add(`online:${next.id}`, 'SYSTEM_ONLINE'); return out; }
   if (prev.id !== next.id || next.phase === 'cancelled') return out;
   const ph = (p: string) => prev.phase !== p && next.phase === p;
+  // a match won: the winner's name, then the loser's where the line addresses them; a loser without a name
+  // recording (a bot) gets the ordinary "Results registered…" (no name: never half a sentence)
+  const matchWon = (key: string, w: string, loser: string) => (NAME_CLIPS[loser] ? add(key, 'MATCH_WIN', { player: w, other: loser }) : add(key, 'RESULT'));
 
   // lobby: the 3rd player joins
   if (next.phase === 'lobby' && prev.phase === 'lobby' && prev.players.length <= 2 && next.players.length > 2) add('welcome', 'LOBBY_WELCOME');
@@ -226,7 +240,8 @@ export function cuesFor(prev: EventState | null, next: EventState, now: number):
     if (k.de && alive(next) <= 4 && alive(prev) > 4) add('few', 'FEW_REMAINING');
   }
 
-  // game 1 won at the table (the game that decides a match speaks through its result)
+  // game 1 won at the table and the match goes on (game 2 at 1–1 in a best-of-3: see 'sd' below). The game that
+  // ends a match is never a game win: the match speaks when it is confirmed (MATCH_WIN / MATCH_DRAW).
   const prevGames = new Map(allMatches(prev).map((m) => [matchKey(m), (m.games ?? []).length]));
   for (const m of allMatches(next)) {
     const g = m.games ?? [];
@@ -234,6 +249,11 @@ export function cuesFor(prev: EventState | null, next: EventState, now: number):
     if (g[0].by === 'manual' || !g[0].winner) continue;
     add(`g1:${matchKey(m)}`, 'GAME_WIN', { player: g[0].winner });
   }
+  const gameWin2 = (km: KoMatch): Cue | null => {
+    const g = km.games ?? [];
+    if (g.length !== 2 || g[1].by === 'manual' || !g[1].winner) return null;
+    return { key: `g2:${km.key}`, cue: 'GAME_WIN', prio: EVENT.GAME_WIN.prio, at: now, player: g[1].winner };
+  };
 
   // confirmed results, from the commentary (only what is confirmed)
   const seen = new Set(commentary(prev).map((l) => l.key));
@@ -245,18 +265,21 @@ export function cuesFor(prev: EventState | null, next: EventState, now: number):
     if (kind === 'm') {
       const lm = leagueById.get(ref);
       if (lm) {
+        // one line per match: drawn → MATCH_DRAW; won → a special line when there is one (upset > comeback > edge), else MATCH_WIN
         const w = winnerOf(lm);
-        if (!w) add(`res:${lm.round}`, 'RESULT_DRAW');
-        else {
-          // one line per result: a special one when there is one (upset > comeback > edge), else the ordinary one
-          const c = /^UPSET/.test(l.text) ? 'RESULT_UPSET' : /^COMEBACK/.test(l.text) ? 'RESULT_COMEBACK' : /^ON THE EDGE/.test(l.text) ? 'RESULT_EDGE' : 'RESULT';
-          if (c === 'RESULT') add(`res:${lm.round}`, c); // "Results registered…": about the round, no name
-          else add(l.key, c, { player: w });
-        }
+        if (!w) { add(l.key, 'MATCH_DRAW', { player: lm.a, other: lm.b }); continue; }
+        const c = /^UPSET/.test(l.text) ? 'RESULT_UPSET' : /^COMEBACK/.test(l.text) ? 'RESULT_COMEBACK' : /^ON THE EDGE/.test(l.text) ? 'RESULT_EDGE' : null;
+        if (c) add(l.key, c, { player: w });
+        else matchWon(l.key, w, w === lm.a ? lm.b : lm.a);
         continue;
       }
       const km: KoMatch | undefined = koByKey.get(ref);
-      if (km && !isLastMatch(next, km) && (koLoserOut(next, km) || km.key.startsWith('po'))) { const w = winnerOf(km); if (w) add(l.key, 'KO_ELIMINATED', { player: w === km.a ? km.b : km.a }); }
+      if (!km || isLastMatch(next, km)) continue; // the final: CHAMPION speaks
+      const w = winnerOf(km);
+      if (!w) continue;
+      const loser = w === km.a ? km.b : km.a;
+      if (koLoserOut(next, km) || km.key.startsWith('po')) add(l.key, 'KO_ELIMINATED', { player: loser });
+      else matchWon(l.key, w, loser); // the loser goes on (upper bracket of the double): the match is won, nobody is out
     } else if (kind === 'r') add(l.key, 'ROUND_COMPLETE');
     else if (kind === 'in') add(l.key, 'QUALIFIED', { player: ref });
     else if (kind === 'out') add(l.key, 'ELIMINATED_MATH', { player: ref });
@@ -266,7 +289,10 @@ export function cuesFor(prev: EventState | null, next: EventState, now: number):
       const km = koByKey.get(ref);
       if (!km || km.status === 'completed') continue;
       const decisive = km.key === 'final' || km.key === 'gf2' || (next.ko?.de ? deLoserOut(km.key) : !km.key.startsWith('po'));
-      if (decisive) add(km.key === 'gf2' ? 'sd:final' : `sd:${km.key.replace(/_?\d+$/, '') || km.key}`, 'SUDDEN_DEATH'); // the grand final and its reset: once
+      const g2 = gameWin2(km); // game 2 made it 1–1: a game won, the match goes on
+      // the grand final and its reset: once; a second 1–1 in the same stage is just a game won
+      if (decisive) add(km.key === 'gf2' ? 'sd:final' : `sd:${km.key.replace(/_?\d+$/, '') || km.key}`, 'SUDDEN_DEATH', g2 ? { fallback: g2 } : {});
+      else if (g2) out.push(g2);
     }
     else if (l.key === 'champ' && next.champion) {
       add('champ', favourite(next, next.champion) ? 'CHAMPION' : 'CHAMPION_UPSET', { player: next.champion });
@@ -297,29 +323,34 @@ export interface Spoken {
  * line before it when that one stops where the name goes ("Game to Miguel."). */
 export function subtitles(clips: string[]): { clips: string[]; text: string }[] {
   const out: { clips: string[]; text: string }[] = [];
-  let carry: string[] = [];
-  for (const id of clips) {
-    if (CLIP[id]?.set === 'name') {
-      const last = out[out.length - 1];
-      // after a line cut where the name goes ("Game to", "Still deciding,"): the name ends that sentence
-      if (last && !carry.length && !/[.!?…]$/.test(last.text)) { last.clips.push(id); last.text += ' ' + (CLIP[id]?.text ?? ''); continue; }
-      carry.push(id); continue;
-    }
-    const ids = [...carry, id]; carry = [];
-    out.push({ clips: ids, text: ids.map((x) => CLIP[x]?.text ?? '').filter(Boolean).join(' ') });
-  }
-  if (carry.length) out.push({ clips: carry, text: carry.map((x) => CLIP[x]?.text ?? '').join(' ') });
+  const txt = (id: string) => CLIP[id]?.text ?? '';
+  const isName = (id: string) => CLIP[id]?.set === 'name';
+  // a recording that continues the sentence before it: its text starts lowercase or with punctuation ("and", ", neither…")
+  const cont = (id: string) => /^[a-z,.;:]/.test(txt(id));
+  const open = (t: string) => !/[.!?…]$/.test(t);
+  let carry: { clips: string[]; text: string } | null = null;
+  const join = (a: string, b: string) => (!a ? b : /^[,.;:]/.test(b) ? a + b : `${a} ${b}`);
+  clips.forEach((id, i) => {
+    const next = clips[i + 1];
+    let t = txt(id);
+    if (isName(id) && next && cont(next)) t = t.replace(/\.$/, ''); // mid-sentence: "Zeca and Gui", "Lomba, thank you…"
+    const last = out[out.length - 1];
+    if (carry) { carry.clips.push(id); carry.text = join(carry.text, t); if (!isName(id)) { out.push(carry); carry = null; } return; }
+    if (last && (open(last.text) || cont(id))) { last.clips.push(id); last.text = join(last.text, t); return; }
+    if (isName(id)) { carry = { clips: [id], text: t }; return; }
+    out.push({ clips: [id], text: t });
+  });
+  if (carry) out.push(carry);
   return out;
 }
-/** In a variant: where the player's name recording goes. */
-export const NAME_SLOT = '@name';
 /** history: event id → variant indexes already used (no repeat until every variant was said) */
 export type History = Record<string, number[]>;
 
-function pickVariant(id: string, rng: () => number, h: History, named = true): number {
+function pickVariant(id: string, rng: () => number, h: History, named = true, other = true): number {
   const vs = EVENT[id].variants, n = vs.length, used = (h[id] ?? []).filter((i) => i < n);
-  // a player without a name recording: only the lines that make sense without the name
-  const ok = (i: number) => named || !vs[i].includes(NAME_SLOT) || vs.every((v) => v.includes(NAME_SLOT));
+  // a player without a name recording: only the lines that make sense without that name
+  const fits = (v: string[]) => (named || !v.includes(NAME_SLOT)) && (other || !v.includes(OTHER_SLOT));
+  const ok = (i: number) => fits(vs[i]) || !vs.some(fits);
   const all = [...Array(n).keys()].filter(ok);
   const free = all.filter((i) => !used.includes(i));
   const pool = free.length ? free : n > 1 ? all.filter((i) => i !== used[used.length - 1]) : all;
@@ -332,13 +363,14 @@ function pickVariant(id: string, rng: () => number, h: History, named = true): n
 export function render(c: Cue, rng: () => number, h: History): Spoken {
   const clips: string[] = [];
   const name = c.player ? NAME_CLIPS[c.player] : undefined;
+  const other = c.other ? NAME_CLIPS[c.other] : undefined;
   let placed = false;
   for (const id of [c.cue, c.then].filter(Boolean) as string[]) {
-    const v = EVENT[id].variants[pickVariant(id, rng, h, !!name)];
+    const v = EVENT[id].variants[pickVariant(id, rng, h, !!name, !!other)];
     if (v.includes(NAME_SLOT)) placed = true;
-    clips.push(...v.flatMap((x) => (x === NAME_SLOT ? (name ? [name] : []) : [x])));
+    clips.push(...v.flatMap((x) => (x === NAME_SLOT ? (name ? [name] : []) : x === OTHER_SLOT ? (other ? [other] : []) : [x])));
   }
-  if (name && !placed) clips.unshift(name);
+  if (name && !placed && !EVENT[c.cue].bare) clips.unshift(name);
   const parts = subtitles(clips);
   return { key: c.key, cue: c.cue, prio: c.prio, at: c.at, clips, caption: parts.map((p) => p.text).join(' '), parts, check: c.check };
 }

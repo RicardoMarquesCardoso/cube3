@@ -1,5 +1,5 @@
-// The voice of THE CURATOR / THE CUBE: the 124 recordings installed in public/voice/<id>.mp3 (09/12).
-// 1–70: the owner's original recordings; 71–90: new event lines; 91–100: player names; 101–124: more lines. Generated from the
+// The voice of THE CURATOR / THE CUBE: the 140 recordings installed in public/voice/<id>.mp3 (09/12).
+// 1–70: the owner's original recordings; 71–90: new event lines; 91–100: player names; 101–140: more lines. Generated from the
 // owner's audio.zip (folder = group, number = order in it); seconds measured with ffprobe; `text` = what each recording
 // says, from the owner's script (voice/voices.csv). Nothing else is played.
 export interface Clip { n: number; id: string; group: string; set: 'original' | 'new' | 'name' | 'more'; s: number; text: string }
@@ -131,5 +131,23 @@ export const CLIPS: Clip[] = [
   { n: 122, id: 'player_eliminated_05_a', group: '09_League_Progress', set: 'more', s: 1.7, text: "One less variable." },
   { n: 123, id: 'player_eliminated_05_b', group: '09_League_Progress', set: 'more', s: 1.4, text: "Eliminated." },
   { n: 124, id: 'player_eliminated_06', group: '10_Playoffs', set: 'more', s: 4.5, text: "Removed from contention. The Cube is unimpressed." },
+  // 125–140 (09/12): match won (the loser's name where the script had {OPPONENT}: the spoken placeholder was cut
+  // from the start of the audio, the line plays after the names) and match drawn (_a, name, _b, name, _c, or no name).
+  { n: 125, id: 'match_win_01', group: '08_Match_Results', set: 'more', s: 6.5, text: ", thank you for participating. Your defeat was so convincing it almost looked intentional." },
+  { n: 126, id: 'match_win_02', group: '08_Match_Results', set: 'more', s: 5.8, text: ", you can put your deck away. Today was clearly not your day. Or your tournament." },
+  { n: 127, id: 'match_win_03', group: '08_Match_Results', set: 'more', s: 5.7, text: ", you were defeated with an efficiency worth studying. Not for the right reasons." },
+  { n: 128, id: 'match_win_04', group: '08_Match_Results', set: 'more', s: 4.6, text: ", you had a plan. Unfortunately, your opponent had a brain." },
+  { n: 129, id: 'match_win_05', group: '08_Match_Results', set: 'more', s: 5.1, text: ", your contribution to this match was essential. Someone had to lose." },
+  { n: 130, id: 'match_draw_01_a', group: '08_Match_Results', set: 'more', s: 3.0, text: "An inconclusive result between" },
+  { n: 131, id: 'match_draw_01_b', group: '08_Match_Results', set: 'more', s: 0.9, text: "and" },
+  { n: 132, id: 'match_draw_01_c', group: '08_Match_Results', set: 'more', s: 2.4, text: ", neither of you managed to prevail." },
+  { n: 133, id: 'match_draw_02_a', group: '08_Match_Results', set: 'more', s: 2.9, text: "The records show an equal result for" },
+  { n: 134, id: 'match_draw_02_b', group: '08_Match_Results', set: 'more', s: 0.8, text: "and" },
+  { n: 135, id: 'match_draw_02_c', group: '08_Match_Results', set: 'more', s: 2.5, text: ". Neither has distinguished themselves." },
+  { n: 136, id: 'match_draw_03_a', group: '08_Match_Results', set: 'more', s: 2.6, text: "A statistical deadlock between" },
+  { n: 137, id: 'match_draw_03_b', group: '08_Match_Results', set: 'more', s: 1.0, text: "and" },
+  { n: 138, id: 'match_draw_03_c', group: '08_Match_Results', set: 'more', s: 2.7, text: ". I expected more from both of you." },
+  { n: 139, id: 'match_draw_04', group: '08_Match_Results', set: 'more', s: 4.1, text: "A draw. Nobody improved. Nobody declined." },
+  { n: 140, id: 'match_draw_05', group: '08_Match_Results', set: 'more', s: 5.6, text: "The match ends without a winner. A disappointing use of everyone's time." },
 ];
 export const CLIP = Object.fromEntries(CLIPS.map((c) => [c.id, c])) as Record<string, Clip>;

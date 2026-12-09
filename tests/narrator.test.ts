@@ -4,7 +4,7 @@ import { readdirSync } from 'node:fs';
 import { seeded, Sim } from './helpers';
 import { fullEvent } from './fullevent';
 import type { EventState } from '../src/shared/engine';
-import { EVENTS, EVENT, NAME_CLIPS, NAME_SLOT, UNASSIGNED, OVERTIME_MS, cuesFor, render, nextFrom, stillDue, lengthMs, History, Spoken, Cue } from '../src/shared/narrator';
+import { EVENTS, EVENT, NAME_CLIPS, NAME_SLOT, OTHER_SLOT, subtitles, UNASSIGNED, OVERTIME_MS, cuesFor, render, nextFrom, stillDue, lengthMs, History, Spoken, Cue } from '../src/shared/narrator';
 import { CLIPS, CLIP } from '../src/shared/voice';
 import { ROSTER } from '../src/domain/profiles';
 
@@ -13,33 +13,37 @@ function watch(states: EventState[]): Cue[] {
   const out: Cue[] = [], said = new Set<string>();
   let prev: EventState | null = null;
   for (const s of states) {
-    for (const c of cuesFor(prev, s, s.createdAt)) if (!said.has(c.key)) { said.add(c.key); out.push(c); }
+    for (const c0 of cuesFor(prev, s, s.createdAt)) {
+      const c = said.has(c0.key) && c0.fallback ? c0.fallback : c0; // as the TV does (src/ui/Narrator.tsx)
+      if (!said.has(c.key)) { said.add(c.key); out.push(c); }
+    }
     prev = s;
   }
   return out;
 }
 
-test('voice files: exactly the 124 recordings are installed, nothing else, all in the catalog', () => {
+test('voice files: exactly the 140 recordings are installed, nothing else, all in the catalog', () => {
   const files = readdirSync('public/voice').filter((f) => f.endsWith('.mp3')).map((f) => f.slice(0, -4)).sort();
-  assert.equal(files.length, 124);
+  assert.equal(files.length, 140);
   assert.deepEqual(files, CLIPS.map((c) => c.id).sort(), 'no old recording left, none missing');
   assert.equal(CLIPS.filter((c) => c.set === 'original').length, 70);
   assert.equal(CLIPS.filter((c) => c.set === 'new').length, 20);
   assert.equal(CLIPS.filter((c) => c.set === 'name').length, 10);
-  assert.equal(CLIPS.filter((c) => c.set === 'more').length, 24);
+  assert.equal(CLIPS.filter((c) => c.set === 'more').length, 40);
   assert.deepEqual(readdirSync('public/voice').filter((f) => !f.endsWith('.mp3')), [], 'no other files in the voice folder');
 });
 
 test('voice catalog: every announcement plays only installed recordings; every recording but the unassigned ones has a moment', () => {
   const used = new Set<string>();
   for (const e of EVENTS) for (const v of e.variants) for (const id of v) {
-    if (id === NAME_SLOT) { assert.ok(e.name, `${e.id}: a name slot only in a line about a player`); continue; }
+    if (id === NAME_SLOT || id === OTHER_SLOT) { assert.ok(e.name, `${e.id}: a name slot only in a line about a player`); continue; }
     assert.ok(CLIP[id], `${e.id}: ${id} is installed`); used.add(id);
   }
   // a line cut for the name: _a, the name, _b — always together, in that order
-  for (const e of EVENTS) for (const v of e.variants) if (v.includes(NAME_SLOT)) {
+  for (const e of EVENTS) for (const v of e.variants) if (v.includes(NAME_SLOT) && /_a$/.test(v[v.indexOf(NAME_SLOT) - 1] ?? '')) {
     const i = v.indexOf(NAME_SLOT);
-    assert.match(v[i - 1], /_a$/); assert.equal(v[i + 1], v[i - 1].replace(/_a$/, '_b'));
+    assert.equal(v[i + 1], v[i - 1].replace(/_a$/, '_b'));
+    if (v.includes(OTHER_SLOT)) assert.equal(v[v.indexOf(OTHER_SLOT) + 1], v[i - 1].replace(/_a$/, '_c'));
   }
   for (const id of Object.values(NAME_CLIPS)) { assert.ok(CLIP[id], id); used.add(id); }
   const unused = CLIPS.map((c) => c.id).filter((id) => !used.has(id));
@@ -48,7 +52,7 @@ test('voice catalog: every announcement plays only installed recordings; every r
   const where: Record<string, string> = {
     vote_runoff_01: 'VOTE_RUNOFF', cube_decides_01: 'CUBE_DECIDES', vote_done_01: 'VOTE_DONE', format_set_01: 'FORMAT_SET', seating_01: 'SEATING',
     booster_2_01: 'BOOSTER_2', booster_3_01: 'BOOSTER_3', pick_timeout_01: 'PICK_TIMEOUT', pick_timeout_02: 'PICK_TIMEOUT', pick_timeout_03: 'PICK_TIMEOUT',
-    result_upset_01: 'RESULT_UPSET', result_comeback_01: 'RESULT_COMEBACK', result_edge_01: 'RESULT_EDGE', result_draw_01: 'RESULT_DRAW',
+    result_upset_01: 'RESULT_UPSET', result_comeback_01: 'RESULT_COMEBACK', result_edge_01: 'RESULT_EDGE',
     qualified_01: 'QUALIFIED', eliminated_math_01: 'ELIMINATED_MATH', tiebreak_01: 'TIEBREAK', sudden_death_01: 'SUDDEN_DEATH',
     ko_eliminated_01: 'KO_ELIMINATED', champion_upset_01: 'CHAMPION_UPSET',
   };
@@ -132,8 +136,8 @@ test('names: by player id; a player without a recording gets the line alone', ()
   assert.equal(m.parts.length, 1, 'name and line: one subtitle'); assert.match(m.caption, /^Marquês\. /);
   const b = render({ ...c, key: 'k2', player: 'bot2' }, seeded(2), h).clips;
   assert.equal(b.length, 1); assert.match(b[0], /^(ko_eliminated_01|elimination_0[1-5])$/, 'no recording: not blocked');
-  const draw = render({ key: 'd', cue: 'RESULT_DRAW', prio: 1, at: 0 }, seeded(2), h);
-  assert.deepEqual(draw.clips, ['result_draw_01'], 'no name when the line is not about one player');
+  const res = render({ key: 'd', cue: 'RESULT', prio: 2, at: 0 }, seeded(2), h);
+  assert.match(res.clips.join(), /^result_0[123]$/, 'no name when the line is not about one player');
 });
 
 test('sequences: opening, draft intro, booster change; subtitles are the recordings\' words', () => {
@@ -300,4 +304,49 @@ test('game won: game 1 of a match at the table, never the deciding game, never a
   assert.ok(wins.length > 0, 'the bots play games: some are announced');
   assert.ok(wins.every((c) => c.player && c.key.startsWith('g1:')));
   assert.equal(new Set(wins.map((c) => c.key)).size, wins.length, 'once per match');
+});
+
+test('results (09/12): game won, match won, match drawn — one line per event, the right names', async () => {
+  const h: History = {};
+  // match won: winner, then the loser where the script addressed the opponent
+  const w = render({ key: 'm:1', cue: 'MATCH_WIN', prio: 2, at: 0, player: 'zeca', other: 'lomba' }, seeded(1), h);
+  assert.deepEqual(w.clips.slice(0, 2), ['name_zeca', 'name_lomba']); assert.match(w.clips[2], /^match_win_0[1-5]$/);
+  assert.match(w.caption, /^Zeca\. Lomba, /);
+  // drawn: both names inside the line, or a line without names
+  const seen = new Set<string>();
+  for (let i = 0; i < 5; i++) {
+    const d = render({ key: `d${i}`, cue: 'MATCH_DRAW', prio: 2, at: 0, player: 'gui', other: 'miguel' }, seeded(i + 1), h);
+    seen.add(d.clips.find((x) => x.startsWith('match_draw'))!.slice(0, 13));
+    if (d.clips[0].endsWith('_a')) {
+      assert.deepEqual(d.clips.filter((x) => x.startsWith('name_')), ['name_gui', 'name_miguel']);
+      assert.equal(d.parts.length, 1, 'one sentence');
+      assert.match(d.caption, / Gui and Miguel[,.]/);
+    } else assert.equal(d.clips.length, 1);
+  }
+  assert.equal(seen.size, 5, 'all five drawn lines, no repeat');
+  assert.equal(subtitles(['match_draw_01_a', 'name_gui', 'match_draw_01_b', 'name_miguel', 'match_draw_01_c'])[0].text,
+    'An inconclusive result between Gui and Miguel, neither of you managed to prevail.');
+  // a bot on the other side: never half a sentence
+  for (let i = 0; i < 5; i++) assert.deepEqual(render({ key: `b${i}`, cue: 'MATCH_DRAW', prio: 2, at: 0, player: 'gui', other: 'bot1' }, seeded(i), h).clips.filter((x) => /_[abc]$/.test(x)), []);
+
+  // whole events: game wins never for the game that ends a match; one result line per match
+  for (const [f, n] of [['champions', 6], ['swiss', 6], ['single_elim', 8], ['double_elim', 6]] as const) {
+    const states = await fullEvent(n, f, true);
+    const cues = watch(states);
+    const all = new Map<string, { games?: { winner: string }[] }>();
+    for (const s of states) for (const m of [...(s.league?.matches ?? []), ...Object.values(s.ko?.em ?? {}), s.ko?.sf1, s.ko?.sf2, s.ko?.final].filter(Boolean) as { id?: string; key?: string }[]) all.set(String(m.id ?? m.key), m as never);
+    for (const c of cues.filter((x) => x.cue === 'GAME_WIN')) {
+      const [kind, id] = [c.key.slice(0, 2), c.key.slice(3)];
+      const m = all.get(id)!, games = m.games ?? [];
+      assert.ok(kind === 'g1' || kind === 'g2', c.key);
+      const n2 = kind === 'g1' ? 1 : 2;
+      assert.ok(games.length > n2, `${f}: ${c.key} — a game win is never the last game of its match`);
+    }
+    const perMatch = new Map<string, string[]>();
+    for (const c of cues.filter((x) => /^(MATCH_WIN|MATCH_DRAW|RESULT|RESULT_UPSET|RESULT_COMEBACK|RESULT_EDGE|KO_ELIMINATED)$/.test(x.cue))) perMatch.set(c.key, [...(perMatch.get(c.key) ?? []), c.cue]);
+    for (const [k, v] of perMatch) assert.equal(v.length, 1, `${f}: ${k} → ${v.join(' + ')}`);
+    for (const c of cues.filter((x) => x.cue === 'MATCH_WIN')) assert.ok(c.player && c.other && c.player !== c.other);
+    for (const c of cues.filter((x) => x.cue === 'MATCH_DRAW')) assert.ok(c.player && c.other);
+    if (f === 'single_elim') assert.ok(!cues.some((c) => c.cue === 'MATCH_WIN' || c.cue === 'MATCH_DRAW'), 'knockout: the loser is out, KO_ELIMINATED speaks');
+  }
 });

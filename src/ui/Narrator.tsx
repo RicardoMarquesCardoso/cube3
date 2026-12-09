@@ -75,8 +75,10 @@ export function useNarrator(state: EventState | null, now: number, audible: bool
     const cs = cuesFor(before, state, now);
     prev.current = state;
     let changed = false;
-    for (const c of cs) {
-      if (said.current.has(c.key)) continue; // announced already: never twice
+    for (const c0 of cs) {
+      // said already: never twice — or its fallback (a second 1–1 in a stage is a game won, not sudden death again)
+      const c = said.current.has(c0.key) && c0.fallback ? c0.fallback : c0;
+      if (said.current.has(c.key)) continue;
       said.current.add(c.key);
       // games won: at most one a minute, or a busy evening never stops talking
       if (c.cue === 'GAME_WIN') { if (now - lastGameWin.current < GAME_WIN_GAP_MS) continue; lastGameWin.current = now; }
