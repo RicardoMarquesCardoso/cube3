@@ -79,8 +79,8 @@
     },
     ZECA: {
       pick: ["The rrrivers will rrrun rrred"],
-      dmg: ["Tipo… isso doeu."], // P
-      low: ["Tipo… estou bem. Mais ou menos."], // P
+      dmg: ["Tinhas mana para isso?"],
+      low: ["Tá bem! Sou eu a jogar?"],
       heal: ["Tipo, nem senti."], // P
       win: ["Tipo… ganhei?"], // P
       lose: ["Pah se for para isto não jogo mais"]
