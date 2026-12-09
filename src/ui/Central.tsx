@@ -20,7 +20,7 @@ import { feedOf, FeedMatch, FeedItem, EDGE } from './feed';
 import { stadiumSeats, stadiumPath } from './seats';
 import { woundState, woundLevel } from '../domain/life';
 import { WOUNDS } from './photos';
-import { useNarrator, NarratorStrip, useNewBuild } from './Narrator';
+import { useNarrator, NarratorStrip } from './Narrator';
 import { useMoments, TvMoment } from './Moments';
 
 /** The app's own address (no #central), so phones scanning the TV land on the app. */
@@ -123,8 +123,7 @@ export function Central() {
     }
   }, [snap, sound]);
   // the voice: THE CUBE plays the owner's recordings at the moments of the event (while VOICE is ON)
-  const newBuild = useNewBuild(); // a newer version is published: this page goes quiet until it is reloaded
-  const narr = useNarrator(snap?.state ?? null, net.now(), sound && voice && !newBuild);
+  const narr = useNarrator(snap?.state ?? null, net.now(), sound && voice);
   // big moments when a match is decided: the player in large, with their own phrase
   const moment = useMoments(snap?.state ?? null, net.now());
 
@@ -157,9 +156,7 @@ export function Central() {
         <div className="tv-meta">{s.code} · {s.cube ?? '—'} · {s.format ? formatName(f) : 'FORMAT PENDING'} · {s.players.length} SUBJECTS</div>
         <div className={`tv-pill ${link}`}>{PHASE[s.phase] ?? s.phase}</div>
         <div className="tv-clock">{new Date(now).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</div>
-        {newBuild
-          ? <button className="tv-sound" onClick={() => location.reload()}>NEW VERSION · RELOAD</button>
-          : <button className="tv-sound off" onClick={() => setVoice((x) => !x)} aria-pressed={voice}>VOICE {voice ? 'ON' : 'OFF'}</button>}
+        <button className="tv-sound off" onClick={() => setVoice((x) => !x)} aria-pressed={voice}>VOICE {voice ? 'ON' : 'OFF'}</button>
       </header>
       <main className="tv-main">
         {s.phase === 'lobby' && <TvLobby s={s} url={appUrl()} />}
