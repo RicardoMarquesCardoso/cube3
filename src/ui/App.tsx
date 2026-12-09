@@ -253,7 +253,7 @@ export function App() {
   const stage = STAGE[skin], [a, b] = ACCENT[skin];
   const integrity = Math.max(7, INTEGRITY[skin] - (Math.floor(now / 900) % 5));
   const fps = Math.max(3, 24 - stage * 4 - (Math.floor(now / 700) % 4));
-  const log = screen === 'event' && s ? s.log.slice(0, 4) : localLog;
+  // (09/12, owner: no log strip at the bottom of the phone; its height goes to the screen)
   const ctx: Ctx | null = s ? { s, me, now, busy, myVote, act: (x) => void act(x), openCounter, lives } : null;
   const isHost = !!s && !!me && s.host === me && s.phase !== 'champion' && s.phase !== 'cancelled';
   const linkLabel = link === 'live' ? 'LIVE' : link === 'polling' ? 'SYNC' : 'NO LINK';
@@ -306,16 +306,9 @@ export function App() {
           </>
         )}
       </main>
-      <footer className="log mono lay" aria-live="off">
-        {log.map((l, i) => (
-          <div key={i} style={{ color: i === 0 ? a : '#5E6B7A', opacity: 1 - i * 0.18 }}>
-            {'> '}<span aria-hidden={i > 0 && Math.floor(now / 1400) % 9 === i ? 'true' : undefined}>{i > 0 && Math.floor(now / 1400) % 9 === i ? glitch(l) : l}</span>
-          </div>
-        ))}
-      </footer>
       {toast && Date.now() < toast.until && (
         <button className="mono" role="alert" onClick={() => setToast(null)}
-          style={{ position: 'absolute', left: 12, right: 12, bottom: 90, zIndex: 50, padding: '12px 14px', background: '#1a0606', border: '1px solid #FF3B30', color: '#F0C8C4', fontSize: 11, letterSpacing: '.08em', textAlign: 'left', cursor: 'pointer' }}>
+          style={{ position: 'absolute', left: 12, right: 12, bottom: 16, zIndex: 50, padding: '12px 14px', background: '#1a0606', border: '1px solid #FF3B30', color: '#F0C8C4', fontSize: 11, letterSpacing: '.08em', textAlign: 'left', cursor: 'pointer' }}>
           {toast.text}
         </button>
       )}

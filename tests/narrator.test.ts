@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
-import { seeded } from './helpers';
+import { seeded, Sim } from './helpers';
 import { fullEvent } from './fullevent';
 import type { EventState } from '../src/shared/engine';
 import { EVENTS, EVENT, NAME_CLIPS, UNASSIGNED, cuesFor, render, nextFrom, stillDue, lengthMs, History, Spoken, Cue } from '../src/shared/narrator';
@@ -52,13 +52,14 @@ test('voice: a whole 8-player event announces each moment once, in order', async
   const states = await fullEvent(8);
   const cues = watch(states), ids = cues.map((c) => c.cue);
   assert.equal(ids[0], 'SYSTEM_ONLINE');
-  for (const c of ['PROTOCOL_OPEN', 'VOTE_RUNOFF', 'VOTE_DONE', 'FORMAT_SET', 'SEATING', 'DRAFT_START', 'BOOSTER_2', 'BOOSTER_3', 'DRAFT_COMPLETE', 'PLAY_START',
+  for (const c of ['LOBBY_WELCOME', 'PROTOCOL_OPEN', 'VOTE_RUNOFF', 'VOTE_DONE', 'FORMAT_SET', 'SEATING', 'DRAFT_START', 'BOOSTER_2', 'BOOSTER_3', 'DRAFT_COMPLETE', 'PLAY_START',
     'ROUND_START', 'MATCH_START', 'ROUND_COMPLETE', 'CUT', 'SEMIFINAL_START', 'FINAL_START', 'SUDDEN_DEATH', 'KO_ELIMINATED', 'PROTOCOL_END'])
     assert.ok(ids.includes(c), `cue ${c} â€” got ${ids.join(' ')}`);
   assert.ok(ids.includes('CHAMPION') || ids.includes('CHAMPION_UPSET'));
   assert.ok(ids.some((c) => c.startsWith('RESULT')));
   const once = (c: string) => ids.filter((x) => x === c).length;
-  for (const c of ['PROTOCOL_OPEN', 'SEATING', 'DRAFT_START', 'BOOSTER_2', 'BOOSTER_3', 'DRAFT_COMPLETE', 'PLAY_START', 'CUT', 'SEMIFINAL_START', 'FINAL_START', 'PROTOCOL_END']) assert.equal(once(c), 1, c);
+  assert.ok(ids.indexOf('LOBBY_WELCOME') < ids.indexOf('PROTOCOL_OPEN'), 'welcome in the lobby, before the election');
+  for (const c of ['LOBBY_WELCOME', 'PROTOCOL_OPEN', 'SEATING', 'DRAFT_START', 'BOOSTER_2', 'BOOSTER_3', 'DRAFT_COMPLETE', 'PLAY_START', 'CUT', 'SEMIFINAL_START', 'FINAL_START', 'PROTOCOL_END']) assert.equal(once(c), 1, c);
   // the draft speaks at the start of each booster (with the direction), never on every pass
   assert.deepEqual(ids.filter((c) => c.startsWith('PASS_')), ['PASS_LEFT', 'PASS_RIGHT', 'PASS_LEFT']);
   // the pass line comes after its booster opens (on the first pass), never before
@@ -127,8 +128,10 @@ test('names: by player id; a player without a recording gets the line alone', ()
 test('sequences: opening, draft intro, booster change; subtitles are the recordings\' words', () => {
   const h: History = {}, r = seeded(3);
   const o = render({ key: 'o', cue: 'PROTOCOL_OPEN', prio: 3, at: 0 }, r, h);
-  assert.deepEqual(o.clips, ['all_players_ready', 'tournament_welcome', 'tournament_purpose', 'tournament_start']);
-  assert.equal(o.parts.length, 4); assert.equal(o.parts[3].text, 'Very well. Let us begin. I do hope you have something worth observing.');
+  assert.deepEqual(o.clips, ['all_players_ready']);
+  assert.equal(o.parts[0].text, 'Excellent. All specimens are accounted for. We may proceed.');
+  const w = render({ key: 'w', cue: 'LOBBY_WELCOME', prio: 3, at: 0 }, r, h);
+  assert.deepEqual(w.clips, ['tournament_welcome', 'tournament_purpose']); assert.equal(w.parts.length, 2);
   assert.deepEqual(render({ key: 'd', cue: 'DRAFT_START', prio: 3, at: 0 }, r, h).clips, ['draft_format', 'draft_rules', 'draft_start']);
   const b = render({ key: 'b', cue: 'BOOSTER_2', prio: 3, at: 0 }, r, h).clips;
   assert.match(b[0], /^pack_complete_0[123]$/); assert.equal(b[1], 'booster_2_01');
@@ -199,5 +202,36 @@ test('sudden death: only where the loser is out, once per stage of the bracket â
     const ids = cues.map((c) => c.cue);
     for (let i = 1; i < ids.length; i++) assert.ok(!(ids[i] === 'SUDDEN_DEATH' && ids[i - 1] === 'SUDDEN_DEATH'), `${f}: ${ids.join(' ')}`);
     assert.ok(ids.includes('CHAMPION') || ids.includes('CHAMPION_UPSET'));
+  }
+});
+
+test('the pick timer starts after THE CUBE has spoken (with a TV linked): draft intro, booster change, first pass', async () => {
+  const { DRAFT_INTRO_MS, boosterMs, PASS_MS, VOICE_MARGIN_MS } = await import('../src/shared/voicetime');
+  const { OVERLAY_MS, TRANSFER_MS } = await import('../src/shared/engine');
+  // the waits cover the longest recording of each moment
+  const longest = (id: string) => Math.max(...EVENT[id].variants.map((v) => lengthMs(v)));
+  assert.ok(DRAFT_INTRO_MS >= longest('DRAFT_START'));
+  assert.ok(boosterMs(2) >= longest('BOOSTER_2') && boosterMs(3) >= longest('BOOSTER_3'));
+  assert.ok(PASS_MS >= Math.max(longest('PASS_LEFT'), longest('PASS_RIGHT')));
+  for (const tv of [true, false]) {
+    const sim = new Sim(); const ps = ['gui', 'zeca', 'lomba', 'miguel'];
+    for (const p of ps) await sim.enter(p);
+    if (tv) await sim.must('gui', { type: 'hostLinkCentral', code: 'K7Q4MX' });
+    await sim.must('gui', { type: 'startVote' });
+    let s = await sim.state();
+    for (const p of ps) s = await sim.must(p, { type: 'castVote', choice: 'VINTAGE' });
+    await sim.must('zeca', { type: 'toFormatVote' });
+    for (const p of ps) { s = await sim.state(); if (s.vote?.phase === 'open' && !s.vote.cast[p]) await sim.must(p, { type: 'castVote', choice: 'champions' }); }
+    await sim.must('lomba', { type: 'toSeating' });
+    const t0 = sim.t;
+    s = await sim.must('gui', { type: 'beginDraft' });
+    assert.equal(s.draft!.startedAt - t0, tv ? DRAFT_INTRO_MS + VOICE_MARGIN_MS : OVERLAY_MS);
+    // pick 1 done: the packs move, the pass line plays, then pick 2's timer
+    sim.t = s.draft!.startedAt;
+    for (const p of ps) s = await sim.must(p, { type: 'confirmPick' });
+    const moved = s.draft!.transferUntil - TRANSFER_MS;
+    sim.t = s.draft!.transferUntil; s = await sim.must('gui', { type: 'tick' });
+    assert.equal(s.draft!.pos.pick, 2);
+    assert.equal(s.draft!.startedAt, tv ? Math.max(moved + TRANSFER_MS, moved + PASS_MS + VOICE_MARGIN_MS) : moved + TRANSFER_MS);
   }
 });

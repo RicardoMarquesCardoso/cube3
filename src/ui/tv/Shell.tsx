@@ -42,6 +42,8 @@ export interface TvShellProps {
   narr: NarratorView | null; moment: { cur: Shown | null; t: number }; banner: { text: string; until: number } | null;
   voice: boolean; onVoice: () => void;
 }
+/** Before play the strip only repeats the protocol log (owner, 09/12: useless there): hidden, its space goes to the screen. */
+const PRE_PLAY: Partial<Record<EventState['phase'], true>> = { lobby: true, vote: true, seating: true, draft: true, deckbuilding: true };
 /** A linked TV: header, the screen of the current phase, THE CUBE's strip and the commentary ticker. Pure: everything
  *  comes in by props (the preview page renders it with sample states). */
 export function TvShell({ s, now, link, lives, lines, narr, moment, banner, voice, onVoice }: TvShellProps) {
@@ -68,8 +70,8 @@ export function TvShell({ s, now, link, lives, lines, narr, moment, banner, voic
         {s.phase === 'cancelled' && <div className="tv-center"><h1>PROTOCOL TERMINATED.</h1></div>}
         {moment.cur && (s.phase === 'league' || s.phase === 'ko') && <TvMoment shown={moment.cur} t={moment.t} s={s} lives={lives} />}
       </main>
-      {s.phase !== 'lobby' && <NarratorStrip view={narr} />}
-      <footer className="tv-ticker" aria-live="polite">
+      <NarratorStrip view={narr} />
+      {!PRE_PLAY[s.phase] && <footer className="tv-ticker" aria-live="polite">
         {(() => {
           const fresh = lines.filter((l) => now - l.at < 15 * 60000).slice(0, 3);
           return <>
@@ -80,7 +82,7 @@ export function TvShell({ s, now, link, lives, lines, narr, moment, banner, voic
             </div>
           </>;
         })()}
-      </footer>
+      </footer>}
       {banner && banner.until > now && <div className="tv-banner"><div>{banner.text}</div></div>}
     </div>
   );

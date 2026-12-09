@@ -13,6 +13,7 @@ import { KoKey, KoMatch, Playoff, finalFrom, playoffRound, playoffAdvance, brack
 import { tally, resolveRound } from '../domain/vote';
 import { FORMATS, CUBES, formatValidFor, formatName, cutSize, cutFor, swissRounds, validN, MAX_PLAYERS, MIN_PLAYERS, FormatId } from '../domain/event';
 import { isProfile, isBot, nameOf } from '../domain/profiles';
+import { DRAFT_INTRO_MS, boosterMs, PASS_MS, VOICE_MARGIN_MS } from './voicetime';
 
 export const OVERLAY_MS = 1900;
 export const TRANSFER_MS = 5000; // the TRANSFER beat between picks (owner: 5 s)
@@ -152,6 +153,9 @@ export function createEvent(id: string, code: string, host: string, tokenHash: s
 }
 
 // ───────── time-based transitions ─────────
+/** With a TV linked, THE CUBE speaks before some picks: the timer starts only after the voice (owner, 09/12). */
+const voiced = (s: EventState) => (s.centrals ?? []).length > 0;
+const afterVoice = (s: EventState, from: number, ms: number) => (voiced(s) ? from + ms + VOICE_MARGIN_MS : 0);
 function newPick(pos: Pos, startAt: number): DraftState {
   const durationMs = pickDurationMs(pos);
   return { pos, confirmed: {}, startedAt: startAt, deadline: startAt + durationMs, durationMs, transferUntil: 0, alarmed: false };
@@ -268,12 +272,13 @@ export function advanceMut(s: EventState, now: number, tel: Tel[] = []): void {
             s.draft = { ...d, transferUntil: 0 };
             startDeckbuilding(s, d.transferUntil, tel);
           } else if (next.pick === 1) {
-            s.draft = newPick(next, d.transferUntil + OVERLAY_MS);
+            s.draft = newPick(next, Math.max(d.transferUntil + OVERLAY_MS, afterVoice(s, d.transferUntil, boosterMs(next.pack))));
             announce(s, `PACK ${next.pack} // PASS ${dirLabel(next.pack)}`, d.transferUntil);
             log(s, `PACK ${next.pack} OPENED. TRANSFER DIRECTION ${dirLabel(next.pack)}`);
             tel.push({ type: 'pick_started', data: { pack: next.pack, pick: next.pick, cards: cardsLeft(next) } });
           } else {
-            s.draft = newPick(next, d.transferUntil);
+            // pick 2: the pass line started when the packs moved (transferUntil - TRANSFER_MS)
+            s.draft = newPick(next, next.pick === 2 ? Math.max(d.transferUntil, afterVoice(s, d.transferUntil - TRANSFER_MS, PASS_MS)) : d.transferUntil);
             tel.push({ type: 'pick_started', data: { pack: next.pack, pick: next.pick, cards: cardsLeft(next) } });
           }
           changed = true;
@@ -731,7 +736,7 @@ export function apply(state: EventState, secret: Secret, action: Action, ctx: Ct
       case 'beginDraft': {
         need(); phase('seating');
         const pos = { pack: 1, pick: 1 };
-        s.draft = newPick(pos, ctx.now + OVERLAY_MS);
+        s.draft = newPick(pos, Math.max(ctx.now + OVERLAY_MS, afterVoice(s, ctx.now, DRAFT_INTRO_MS)));
         s.phase = 'draft';
         announce(s, 'DRAFT SEQUENCE INITIATED.', ctx.now);
         log(s, `PACK 1 OPENED. TRANSFER DIRECTION ${dirLabel(1)}`);

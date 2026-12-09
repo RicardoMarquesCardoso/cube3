@@ -34,13 +34,18 @@ function playClip(id: string): Promise<boolean> {
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export interface NarratorView { caption: string; speaking: boolean }
+/** Lines that close a screen (owner, 09/12): the TV keeps the previous screen until their first recording has been
+ * said, then opens the next one (whose intro, if any, follows). */
+const CLOSING: Record<string, true> = { PROTOCOL_OPEN: true, DRAFT_COMPLETE: true, PLAY_START: true };
+const HOLD_CAP_MS = 20000; // never hold a screen longer than this
+export interface Hold { phase: EventState['phase']; at: number }
 
 /**
  * Feeds the voice from the event. `state` is the last committed state; `now` the server clock.
  * Sound plays only when `audible` (VOICE ON, after the first click on the TV page); without sound the bubble
  * still shows each announcement for as long as its recordings last.
  */
-export function useNarrator(state: EventState | null, now: number, audible: boolean): NarratorView | null {
+export function useNarrator(state: EventState | null, now: number, audible: boolean): { view: NarratorView | null; hold: Hold | null } {
   const prev = useRef<EventState | null>(null);
   const latest = useRef<EventState | null>(null);
   const said = useRef(new Set<string>());
@@ -49,6 +54,7 @@ export function useNarrator(state: EventState | null, now: number, audible: bool
   const lastEnd = useRef(0);
   const busy = useRef(false);
   const [cur, setCur] = useState<{ caption: string; ended: number | null } | null>(null);
+  const [hold, setHold] = useState<Hold | null>(null); // the screen kept while a closing line is said
   latest.current = state;
 
   // new announcements: on every new state, and every second in the draft (the pick timer)
@@ -56,15 +62,15 @@ export function useNarrator(state: EventState | null, now: number, audible: bool
   useEffect(() => {
     if (!state) { prev.current = null; return; }
     if (prev.current && prev.current.id !== state.id) { prev.current = null; said.current.clear(); }
-    // the lobby screen has no narrator: nothing is said there, and nothing is saved for later
-    if (state.phase === 'lobby') { prev.current = state; queue.current = []; return; }
-    const cs = cuesFor(prev.current, state, now);
+    const before = prev.current;
+    const cs = cuesFor(before, state, now);
     prev.current = state;
     let changed = false;
     for (const c of cs) {
       if (said.current.has(c.key)) continue; // announced already: never twice
       said.current.add(c.key);
       if (c.prio === 4) queue.current = []; // the champion: nothing older is worth saying any more
+      if (CLOSING[c.cue] && before) setHold({ phase: before.phase, at: Date.now() });
       queue.current.push(render(c, Math.random, hist.current)); changed = true;
     }
     if (changed) saveHistory(hist.current);
@@ -76,7 +82,7 @@ export function useNarrator(state: EventState | null, now: number, audible: bool
     if (busy.current) return;
     const { line, rest } = nextFrom(queue.current, now, lastEnd.current);
     queue.current = rest;
-    if (!line) return;
+    if (!line) { if (hold && !queue.current.some((x) => CLOSING[x.cue])) setHold(null); return; } // dropped: stop holding
     if (!stillDue(line, latest.current)) return; // e.g. the late player picked meanwhile: cancelled
     busy.current = true;
     const t0 = Date.now(), n0 = now;
@@ -88,11 +94,13 @@ export function useNarrator(state: EventState | null, now: number, audible: bool
         if (have) {
           for (const [i, id] of part.clips.entries()) {
             if (!have.has(id)) { console.warn('voice: not installed', id); continue; }
-            await playClip(id);
+            // blocked (no click on the page yet) or failed: keep the words up as long as the recording lasts
+            if (!(await playClip(id))) await wait(Math.max(1500, lengthMs([id])));
             if (i < part.clips.length - 1) await wait(120); // name → line: one sentence
           }
           if (pi < line.parts.length - 1) await wait(300);
         } else await wait(Math.max(2000, lengthMs(part.clips)));
+        if (pi === 0 && CLOSING[line.cue]) setHold(null); // the closing words are said: open the next screen
       }
       const t = Date.now();
       lastEnd.current = n0 + (t - t0); busy.current = false;
@@ -100,9 +108,13 @@ export function useNarrator(state: EventState | null, now: number, audible: bool
     })();
   }, [now, audible]);
 
-  if (!cur) return null;
-  if (cur.ended && Date.now() - cur.ended > HOLD_MS) return null;
-  return { caption: cur.caption, speaking: !cur.ended };
+  // a closing line just became due (its effect has not run yet): hold from this very render, no flash of the next screen
+  const p0 = prev.current;
+  const due = !!(p0 && state && p0.id === state.id && p0.phase !== state.phase
+    && cuesFor(p0, state, now).some((c) => CLOSING[c.cue] && !said.current.has(c.key)));
+  const held = due ? { phase: p0!.phase, at: Date.now() } : hold && Date.now() - hold.at < HOLD_CAP_MS ? hold : null;
+  if (!cur || (cur.ended && Date.now() - cur.ended > HOLD_MS)) return { view: null, hold: held };
+  return { view: { caption: cur.caption, speaking: !cur.ended }, hold: held };
 }
 
 /** The narrator bubble: appears while THE CUBE speaks, with a voice meter and the words being said. */

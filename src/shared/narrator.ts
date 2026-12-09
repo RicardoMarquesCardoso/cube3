@@ -30,8 +30,10 @@ const nn = (k: number) => String(k).padStart(2, '0');
 /** Every announcement and its recordings, in the order of a tournament. */
 export const EVENTS: EventDef[] = [
   { id: 'SYSTEM_ONLINE', prio: 2, label: 'SYSTEM ONLINE', when: 'The TV links to the event.', variants: [['system_online']] },
-  { id: 'PROTOCOL_OPEN', prio: 3, label: 'PROTOCOL OPEN', when: 'The operator starts the election: every player is in (the lobby closes).',
-    variants: [['all_players_ready', 'tournament_welcome', 'tournament_purpose', 'tournament_start']] },
+  { id: 'LOBBY_WELCOME', prio: 3, label: 'WELCOME', when: 'The lobby passes 2 players (the 3rd joins). Once per event.',
+    variants: [['tournament_welcome', 'tournament_purpose']] },
+  { id: 'PROTOCOL_OPEN', prio: 3, label: 'PROTOCOL OPEN', when: 'The operator starts the election: every player is in (the lobby closes). The TV keeps the lobby on screen until it is said.',
+    variants: [['all_players_ready']] },
   { id: 'VOTE_RUNOFF', prio: 2, label: 'TIED VOTE · RUNOFF', when: 'An election (cube or format) is tied: runoff with the tied options.', variants: one('vote_runoff_01') },
   { id: 'CUBE_DECIDES', prio: 3, label: 'THE CUBE DECIDES', when: 'The runoff is tied too: the Cube decides.', variants: one('cube_decides_01') },
   { id: 'VOTE_DONE', prio: 2, label: 'VOTE CLOSED', when: 'The cube election is decided by the players, without a tie (the format election has FORMAT_SET).', variants: one('vote_done_01') },
@@ -86,7 +88,7 @@ export const NAME_CLIPS: Record<string, string> = {
   afonso: 'name_afonso', marques: 'name_marques', lagrifa: 'name_lagrifa', marcelo: 'name_marcelo', fantasma: 'name_fantasma',
 };
 /** Recordings installed but not tied to any moment. */
-export const UNASSIGNED: string[] = [];
+export const UNASSIGNED: string[] = ['tournament_start']; // owner 09/12: dropped from the opening
 
 // ───────── announcements: what is due between two states ─────────
 export interface Cue {
@@ -133,6 +135,8 @@ export function cuesFor(prev: EventState | null, next: EventState, now: number):
   if (prev.id !== next.id || next.phase === 'cancelled') return out;
   const ph = (p: string) => prev.phase !== p && next.phase === p;
 
+  // lobby: the 3rd player joins
+  if (next.phase === 'lobby' && prev.phase === 'lobby' && prev.players.length <= 2 && next.players.length > 2) add('welcome', 'LOBBY_WELCOME');
   // election
   if (ph('vote')) add('open', 'PROTOCOL_OPEN');
   const v = next.vote, pv = prev.vote;
