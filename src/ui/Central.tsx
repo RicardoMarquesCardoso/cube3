@@ -79,7 +79,6 @@ export function Central() {
   useEffect(() => {
     const unlock = () => {
       tone(440, 0.01, 'sine');
-      try { window.speechSynthesis?.getVoices(); } catch { /* ignore */ }
       for (const e of ['pointerdown', 'keydown'] as const) window.removeEventListener(e, unlock);
     };
     for (const e of ['pointerdown', 'keydown'] as const) window.addEventListener(e, unlock);
@@ -123,7 +122,7 @@ export function Central() {
       if (s.announce.until > net.now()) setBanner({ text: s.announce.text, until: Math.max(s.announce.until, net.now() + 3500) });
     }
   }, [snap, sound]);
-  // the narrator: THE CUBE says and writes its lines (voice while VOICE is ON)
+  // the voice: THE CUBE plays the owner's recordings at the moments of the event (while VOICE is ON)
   const narr = useNarrator(snap?.state ?? null, net.now(), sound && voice);
   // big moments when a match is decided: the player in large, with their own phrase
   const moment = useMoments(snap?.state ?? null, net.now());

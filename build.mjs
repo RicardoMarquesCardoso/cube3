@@ -18,8 +18,8 @@ writeFileSync(`${out}/app.js`, js);
 
 const css = readFileSync('src/styles.css', 'utf8');
 for (const f of readdirSync('public', { withFileTypes: true })) if (f.isFile()) copyFileSync(`public/${f.name}`, `${out}/${f.name}`);
-// THE CUBE's voice: generated clips public/voice/<clip>.mp3 (see voice/LINES.csv); the TV plays a line from clips
-// only when all its clips are listed in voice/manifest.json, otherwise it uses the browser voice.
+// THE CUBE's voice: the owner's 100 recordings public/voice/<id>.mp3 (catalog: src/shared/voice.ts);
+// voice/manifest.json lists what is installed, so the TV skips a missing recording instead of failing.
 mkdirSync(`${out}/voice`, { recursive: true });
 const voice = existsSync('public/voice') ? readdirSync('public/voice').filter((f) => f.endsWith('.mp3')) : [];
 for (const f of voice) copyFileSync(`public/voice/${f}`, `${out}/voice/${f}`);
