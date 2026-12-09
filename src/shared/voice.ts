@@ -1,8 +1,8 @@
-// The voice of THE CURATOR / THE CUBE: the 100 recordings installed in public/voice/<id>.mp3 (09/12).
-// 1–70: the owner's original recordings; 71–90: new event lines; 91–100: player names. Generated from the
+// The voice of THE CURATOR / THE CUBE: the 124 recordings installed in public/voice/<id>.mp3 (09/12).
+// 1–70: the owner's original recordings; 71–90: new event lines; 91–100: player names; 101–124: more lines. Generated from the
 // owner's audio.zip (folder = group, number = order in it); seconds measured with ffprobe; `text` = what each recording
 // says, from the owner's script (voice/voices.csv). Nothing else is played.
-export interface Clip { n: number; id: string; group: string; set: 'original' | 'new' | 'name'; s: number; text: string }
+export interface Clip { n: number; id: string; group: string; set: 'original' | 'new' | 'name' | 'more'; s: number; text: string }
 export const CLIPS: Clip[] = [
   { n: 1, id: 'system_online', group: '01_System', set: 'original', s: 4.2, text: "System online. All contestants are being monitored." },
   { n: 2, id: 'all_players_ready', group: '01_System', set: 'original', s: 4.4, text: "Excellent. All specimens are accounted for. We may proceed." },
@@ -104,5 +104,32 @@ export const CLIPS: Clip[] = [
   { n: 98, id: 'name_lagrifa', group: '12_Player_Names', set: 'name', s: 1.2, text: "Lagrifa." },
   { n: 99, id: 'name_marcelo', group: '12_Player_Names', set: 'name', s: 1.0, text: "Marcelo." },
   { n: 100, id: 'name_fantasma', group: '12_Player_Names', set: 'name', s: 1.2, text: "Fantasma." },
+  // 101–124 (09/12): more lines for the draft, games won and eliminations. A recording ending in _a/_b is one line cut
+  // where the player's name goes: _a, the name, _b (src/shared/narrator.ts, '@name'). pack_return_01–03 had the name
+  // placeholder spoken in the middle; it was cut out of the audio (the lines are about the table, no name).
+  { n: 101, id: 'pack_return_01', group: '05_Draft', set: 'more', s: 4.4, text: "Look what came back. Apparently, nobody wanted your leftovers." },
+  { n: 102, id: 'pack_return_02', group: '05_Draft', set: 'more', s: 4.4, text: "A familiar pack. I hope you remember what you passed." },
+  { n: 103, id: 'pack_return_03', group: '05_Draft', set: 'more', s: 3.5, text: "Back where it started. Try to make something of it." },
+  { n: 104, id: 'draft_overtime_01_a', group: '06_Pick_Timeout', set: 'more', s: 1.6, text: "Still deciding," },
+  { n: 105, id: 'draft_overtime_01_b', group: '06_Pick_Timeout', set: 'more', s: 1.4, text: "Fascinating." },
+  { n: 106, id: 'draft_overtime_02', group: '06_Pick_Timeout', set: 'more', s: 4.0, text: "This is a draft, not a philosophical exercise." },
+  { n: 107, id: 'draft_overtime_03_a', group: '06_Pick_Timeout', set: 'more', s: 2.0, text: "I would suggest choosing," },
+  { n: 108, id: 'draft_overtime_03_b', group: '06_Pick_Timeout', set: 'more', s: 3.3, text: "But apparently suggestions are ineffective." },
+  { n: 109, id: 'game_win_01', group: '08_Match_Results', set: 'more', s: 4.8, text: "Victory. Try not to confuse success with competence." },
+  { n: 110, id: 'game_win_02_a', group: '08_Match_Results', set: 'more', s: 1.1, text: "Game to" },
+  { n: 111, id: 'game_win_02_b', group: '08_Match_Results', set: 'more', s: 2.3, text: "The evidence is accumulating." },
+  { n: 112, id: 'game_win_03_a', group: '08_Match_Results', set: 'more', s: 1.6, text: "Victory for" },
+  { n: 113, id: 'game_win_03_b', group: '08_Match_Results', set: 'more', s: 2.4, text: "The experiment continues." },
+  { n: 114, id: 'game_win_04', group: '08_Match_Results', set: 'more', s: 4.8, text: "This one is yours. The opponent has been appropriately processed." },
+  { n: 115, id: 'game_win_05_a', group: '08_Match_Results', set: 'more', s: 1.4, text: "A point for" },
+  { n: 116, id: 'game_win_05_b', group: '08_Match_Results', set: 'more', s: 2.5, text: "Do not celebrate prematurely." },
+  { n: 117, id: 'player_eliminated_01', group: '09_League_Progress', set: 'more', s: 3.9, text: "Your participation has reached its natural conclusion." },
+  { n: 118, id: 'player_eliminated_02', group: '09_League_Progress', set: 'more', s: 4.4, text: "Eliminated. The data is not particularly surprising." },
+  { n: 119, id: 'player_eliminated_03_a', group: '09_League_Progress', set: 'more', s: 2.6, text: "The experiment is over for" },
+  { n: 120, id: 'player_eliminated_03_b', group: '09_League_Progress', set: 'more', s: 2.3, text: "Your results will be preserved." },
+  { n: 121, id: 'player_eliminated_04', group: '09_League_Progress', set: 'more', s: 4.0, text: "You are no longer required. Thank you for your contribution." },
+  { n: 122, id: 'player_eliminated_05_a', group: '09_League_Progress', set: 'more', s: 1.7, text: "One less variable." },
+  { n: 123, id: 'player_eliminated_05_b', group: '09_League_Progress', set: 'more', s: 1.4, text: "Eliminated." },
+  { n: 124, id: 'player_eliminated_06', group: '10_Playoffs', set: 'more', s: 4.5, text: "Removed from contention. The Cube is unimpressed." },
 ];
 export const CLIP = Object.fromEntries(CLIPS.map((c) => [c.id, c])) as Record<string, Clip>;

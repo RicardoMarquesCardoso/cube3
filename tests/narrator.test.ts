@@ -4,7 +4,7 @@ import { readdirSync } from 'node:fs';
 import { seeded, Sim } from './helpers';
 import { fullEvent } from './fullevent';
 import type { EventState } from '../src/shared/engine';
-import { EVENTS, EVENT, NAME_CLIPS, UNASSIGNED, cuesFor, render, nextFrom, stillDue, lengthMs, History, Spoken, Cue } from '../src/shared/narrator';
+import { EVENTS, EVENT, NAME_CLIPS, NAME_SLOT, UNASSIGNED, OVERTIME_MS, cuesFor, render, nextFrom, stillDue, lengthMs, History, Spoken, Cue } from '../src/shared/narrator';
 import { CLIPS, CLIP } from '../src/shared/voice';
 import { ROSTER } from '../src/domain/profiles';
 
@@ -19,19 +19,28 @@ function watch(states: EventState[]): Cue[] {
   return out;
 }
 
-test('voice files: exactly the 100 recordings are installed, nothing else, all in the catalog', () => {
+test('voice files: exactly the 124 recordings are installed, nothing else, all in the catalog', () => {
   const files = readdirSync('public/voice').filter((f) => f.endsWith('.mp3')).map((f) => f.slice(0, -4)).sort();
-  assert.equal(files.length, 100);
+  assert.equal(files.length, 124);
   assert.deepEqual(files, CLIPS.map((c) => c.id).sort(), 'no old recording left, none missing');
   assert.equal(CLIPS.filter((c) => c.set === 'original').length, 70);
   assert.equal(CLIPS.filter((c) => c.set === 'new').length, 20);
   assert.equal(CLIPS.filter((c) => c.set === 'name').length, 10);
+  assert.equal(CLIPS.filter((c) => c.set === 'more').length, 24);
   assert.deepEqual(readdirSync('public/voice').filter((f) => !f.endsWith('.mp3')), [], 'no other files in the voice folder');
 });
 
 test('voice catalog: every announcement plays only installed recordings; every recording but the unassigned ones has a moment', () => {
   const used = new Set<string>();
-  for (const e of EVENTS) for (const v of e.variants) for (const id of v) { assert.ok(CLIP[id], `${e.id}: ${id} is installed`); used.add(id); }
+  for (const e of EVENTS) for (const v of e.variants) for (const id of v) {
+    if (id === NAME_SLOT) { assert.ok(e.name, `${e.id}: a name slot only in a line about a player`); continue; }
+    assert.ok(CLIP[id], `${e.id}: ${id} is installed`); used.add(id);
+  }
+  // a line cut for the name: _a, the name, _b — always together, in that order
+  for (const e of EVENTS) for (const v of e.variants) if (v.includes(NAME_SLOT)) {
+    const i = v.indexOf(NAME_SLOT);
+    assert.match(v[i - 1], /_a$/); assert.equal(v[i + 1], v[i - 1].replace(/_a$/, '_b'));
+  }
   for (const id of Object.values(NAME_CLIPS)) { assert.ok(CLIP[id], id); used.add(id); }
   const unused = CLIPS.map((c) => c.id).filter((id) => !used.has(id));
   assert.deepEqual(unused.sort(), [...UNASSIGNED].sort());
@@ -251,4 +260,44 @@ test('timed lines (the server waits for them) skip the queue and the pause', () 
   const r = nextFrom(q, 3000, 2900);   // 100 ms after the last line: inside the pause
   assert.equal(r.line?.cue, 'PASS_LEFT'); assert.equal(r.rest.length, 2);
   assert.equal(nextFrom(r.rest, 3000, 2900).line, null, 'the others still wait for the pause');
+});
+
+test('more lines (09/12): pack returns, still deciding, game won, eliminations; the name where the line was cut', () => {
+  // the packs go round a table of 4: pick 5 holds the pack each player opened — once per booster, no name
+  const p4 = draftState({}, 4), p5 = draftState({}, 5);
+  const ret = cuesFor(p4, p5, T + 1000);
+  assert.deepEqual(ret.map((c) => [c.cue, c.key, c.player]), [['PACK_RETURN', 'return:1', undefined]]);
+  assert.deepEqual(cuesFor(p5, p5, T + 1000).filter((c) => c.cue === 'PACK_RETURN'), []);
+  assert.match(render(ret[0], seeded(1), {}).clips.join(), /^pack_return_0[123]$/);
+  // one player still not picked 15 s after the timeout line: a second call, name in its place
+  const late = draftState({ gui: true, zeca: true, lomba: true });
+  assert.ok(!cuesFor(late, late, T + 130000 + OVERTIME_MS - 1000).some((c) => c.cue === 'DRAFT_OVERTIME'));
+  const ov = cuesFor(late, late, T + 130000 + OVERTIME_MS).filter((c) => c.cue === 'DRAFT_OVERTIME');
+  assert.deepEqual(ov.map((c) => [c.key, c.player]), [['over:1:miguel', 'miguel']]);
+  const h: History = {}, said = new Set<string>();
+  for (let i = 0; i < 3; i++) {
+    const sp = render({ ...ov[0], key: `o${i}` }, seeded(i + 1), h);
+    said.add(sp.clips.join(' '));
+    if (sp.clips.includes('draft_overtime_01_a')) {
+      assert.deepEqual(sp.clips, ['draft_overtime_01_a', 'name_miguel', 'draft_overtime_01_b']);
+      assert.deepEqual(sp.parts.map((p) => p.text), ['Still deciding, Miguel.', 'Fascinating.'], 'the name ends the cut sentence');
+    } else if (sp.clips.includes('draft_overtime_02')) assert.deepEqual(sp.clips, ['name_miguel', 'draft_overtime_02']);
+    assert.ok(!stillDue(sp, draftState({ gui: true, zeca: true, lomba: true, miguel: true })), 'picked meanwhile: cancelled');
+  }
+  assert.equal(said.size, 3, 'three different lines');
+  // a player without a name recording never gets half a sentence
+  for (let i = 0; i < 6; i++) assert.ok(!render({ key: `b${i}`, cue: 'GAME_WIN', prio: 1, at: 0, player: 'bot1' }, seeded(i), h).clips.some((x) => /_[ab]$/.test(x)));
+  // eliminations: the new lines are variants of the existing moments
+  assert.ok(EVENT.ELIMINATED_MATH.variants.length === 6 && EVENT.KO_ELIMINATED.variants.some((v) => v[0] === 'player_eliminated_06'));
+  const out = render({ key: 'x', cue: 'ELIMINATED_MATH', prio: 2, at: 0, player: 'zeca' }, () => 0.6, {});
+  assert.deepEqual(out.clips, ['player_eliminated_03_a', 'name_zeca', 'player_eliminated_03_b']);
+  assert.equal(out.caption, 'The experiment is over for Zeca. Your results will be preserved.');
+});
+
+test('game won: game 1 of a match at the table, never the deciding game, never a manual score', async () => {
+  const states = await fullEvent(6);
+  const cues = watch(states), wins = cues.filter((c) => c.cue === 'GAME_WIN');
+  assert.ok(wins.length > 0, 'the bots play games: some are announced');
+  assert.ok(wins.every((c) => c.player && c.key.startsWith('g1:')));
+  assert.equal(new Set(wins.map((c) => c.key)).size, wins.length, 'once per match');
 });

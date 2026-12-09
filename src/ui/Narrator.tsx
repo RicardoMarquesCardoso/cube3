@@ -52,6 +52,7 @@ export interface Hold { phase: EventState['phase']; at: number }
  * Sound plays only when `audible` (VOICE ON, after the first click on the TV page); without sound the bubble
  * still shows each announcement for as long as its recordings last.
  */
+const GAME_WIN_GAP_MS = 60_000;
 export function useNarrator(state: EventState | null, now: number, audible: boolean): { view: NarratorView | null; hold: Hold | null } {
   const prev = useRef<EventState | null>(null);
   const latest = useRef<EventState | null>(null);
@@ -59,6 +60,7 @@ export function useNarrator(state: EventState | null, now: number, audible: bool
   const hist = useRef<History>(loadHistory());
   const queue = useRef<Spoken[]>([]);
   const lastEnd = useRef(0);
+  const lastGameWin = useRef(-Infinity);
   const busy = useRef(false);
   const [cur, setCur] = useState<{ caption: string; ended: number | null } | null>(null);
   const [hold, setHold] = useState<Hold | null>(null); // the screen kept while a closing line is said
@@ -76,6 +78,8 @@ export function useNarrator(state: EventState | null, now: number, audible: bool
     for (const c of cs) {
       if (said.current.has(c.key)) continue; // announced already: never twice
       said.current.add(c.key);
+      // games won: at most one a minute, or a busy evening never stops talking
+      if (c.cue === 'GAME_WIN') { if (now - lastGameWin.current < GAME_WIN_GAP_MS) continue; lastGameWin.current = now; }
       if (c.prio === 4) queue.current = []; // the champion: nothing older is worth saying any more
       // the server starts a timer when this line should end: drop what waits, cut what plays, say it now
       if (TIMED.has(c.cue)) { queue.current = queue.current.filter((x) => TIMED.has(x.cue)); if (busy.current) { interrupt(); lastEnd.current = 0; } }

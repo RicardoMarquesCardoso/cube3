@@ -20,7 +20,7 @@ const css = readFileSync('src/styles.css', 'utf8');
 // the extra scripts get their own content hash too, so a phone never keeps an old copy (GitHub Pages caches 10 min)
 const pv = (f) => `${f}?v=${createHash('sha256').update(readFileSync(`public/${f}`)).digest('hex').slice(0, 10)}`;
 for (const f of readdirSync('public', { withFileTypes: true })) if (f.isFile()) copyFileSync(`public/${f.name}`, `${out}/${f.name}`);
-// THE CUBE's voice: the owner's 100 recordings public/voice/<id>.mp3 (catalog: src/shared/voice.ts);
+// THE CUBE's voice: the owner's recordings public/voice/<id>.mp3 (catalog: src/shared/voice.ts);
 // voice/manifest.json lists what is installed, so the TV skips a missing recording instead of failing.
 mkdirSync(`${out}/voice`, { recursive: true });
 const voice = existsSync('public/voice') ? readdirSync('public/voice').filter((f) => f.endsWith('.mp3')) : [];

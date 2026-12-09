@@ -1,4 +1,4 @@
-// THE CURATOR / THE CUBE — the voice of the TV. Rebuilt on 09/12 around the owner's 100 recordings
+// THE CURATOR / THE CUBE — the voice of the TV. Rebuilt on 09/12 around the owner's recordings
 // (src/shared/voice.ts, public/voice/<id>.mp3): nothing is generated, nothing else is played.
 //
 // Pure: which announcements are due comes only from two consecutive states and the clock; which recording
@@ -22,7 +22,8 @@ export interface EventDef {
   id: string; prio: Prio; when: string;
   /** short name of the moment (docs and tests; the TV shows the recordings' words) */ label: string;
   /** the player's name recording is said first */ name?: boolean;
-  /** the recordings that can be said: each variant is a sequence of clip ids, played in order */ variants: string[][];
+  /** the recordings that can be said: each variant is a sequence of clip ids, played in order; '@name' = the player's
+   * name goes there (a line cut in two, _a and _b), otherwise the name comes first */ variants: string[][];
 }
 const one = (...ids: string[]) => ids.map((id) => [id]);
 const seq = (n: number, f: (k: number) => string[]) => Array.from({ length: n }, (_, i) => f(i + 1));
@@ -48,8 +49,12 @@ export const EVENTS: EventDef[] = [
     variants: seq(3, (k) => [`pack_complete_${nn(k)}`, 'booster_3_01']) },
   { id: 'PASS_LEFT', prio: 3, label: 'PASS LEFT', when: 'The first pass of a booster that goes left: the table has made pick 1 and the packs move ("…Pass your packs to the left.").', variants: seq(4, (k) => [`pass_left_${nn(k)}`]) },
   { id: 'PASS_RIGHT', prio: 3, label: 'PASS RIGHT', when: 'The first pass of a booster that goes right: the table has made pick 1 and the packs move.', variants: seq(4, (k) => [`pass_right_${nn(k)}`]) },
+  { id: 'PACK_RETURN', prio: 2, label: 'PACK RETURNS', when: 'The packs have gone round the table: each player gets back the pack they opened (pick N+1 with N players). Once per booster; about the table, no name.',
+    variants: seq(3, (k) => [`pack_return_${nn(k)}`]) },
   { id: 'PICK_TIMEOUT', prio: 3, name: true, label: 'PICK TIMEOUT', when: 'Pick timer over and exactly one player has not picked; still not picked 3 s later. Name first. Once per player per booster; cancelled if they pick before it plays.',
     variants: one('pick_timeout_01', 'pick_timeout_02', 'pick_timeout_03') },
+  { id: 'DRAFT_OVERTIME', prio: 3, name: true, label: 'STILL DECIDING', when: 'The same single player still has not picked 15 s after PICK_TIMEOUT (18 s past the timer). Once per player per booster; cancelled if they pick before it plays.',
+    variants: [['draft_overtime_01_a', '@name', 'draft_overtime_01_b'], ['draft_overtime_02'], ['draft_overtime_03_a', '@name', 'draft_overtime_03_b']] },
   { id: 'TIMEOUT', prio: 2, name: true, label: 'AUTOMATIC SELECTION', when: 'The operator forces a player\'s pick ("An automatic selection has been made on your behalf"). Name first.',
     variants: seq(3, (k) => [`timeout_${nn(k)}`]) },
   { id: 'GROUP_SLOW', prio: 1, label: 'SLOW TABLE', when: 'Pick timer over and half the table or more has not picked, 5 s later. Once per booster.', variants: seq(5, (k) => [`group_slow_${nn(k)}`]) },
@@ -59,6 +64,8 @@ export const EVENTS: EventDef[] = [
   { id: 'PLAY_START', prio: 2, label: 'DECKS LOCKED', when: 'Every deck is ready: the first round is paired.', variants: seq(3, (k) => ['decks_locked', `matches_assigned_${nn(k)}`]) },
   { id: 'ROUND_START', prio: 2, label: 'NEW ROUND', when: 'A new Swiss round is paired (from round 2). Not in Champions League / Groups: their rounds roll.', variants: seq(3, (k) => [`new_round_${nn(k)}`, `matches_assigned_${nn(k)}`]) },
   { id: 'MATCH_START', prio: 1, label: 'MATCHES UNDERWAY', when: 'The first START of a league/Swiss round, or of the first round of an elimination bracket.', variants: seq(3, (k) => [`match_start_${nn(k)}`]) },
+  { id: 'GAME_WIN', prio: 1, name: true, label: 'GAME WON', when: 'Game 1 of a match is won at the table (life or concession, not a manual score). The game that decides a match speaks through its result, game 3 through SUDDEN_DEATH. At most one a minute (src/ui/Narrator.tsx).',
+    variants: [['game_win_01'], ['game_win_02_a', '@name', 'game_win_02_b'], ['game_win_03_a', '@name', 'game_win_03_b'], ['game_win_04'], ['game_win_05_a', '@name', 'game_win_05_b']] },
   { id: 'RESULT', prio: 1, label: 'RESULTS', when: 'League match confirmed, ordinary win ("Results registered…": about the round, no name). At most one ordinary result (win or draw) per round.', variants: seq(3, (k) => [`result_${nn(k)}`]) },
   { id: 'RESULT_UPSET', prio: 2, name: true, label: 'UPSET', when: 'League match confirmed: the winner had 3+ points fewer before it (winner\'s name first).', variants: one('result_upset_01') },
   { id: 'RESULT_COMEBACK', prio: 2, name: true, label: 'COMEBACK', when: 'League match confirmed: the winner lost game 1 (winner\'s name first).', variants: one('result_comeback_01') },
@@ -66,7 +73,7 @@ export const EVENTS: EventDef[] = [
   { id: 'RESULT_DRAW', prio: 1, label: 'DRAW', when: 'League match confirmed 1–1. At most one ordinary result (win or draw) per round.', variants: one('result_draw_01') },
   { id: 'ROUND_COMPLETE', prio: 1, label: 'ROUND COMPLETE', when: 'The last match of a league/Swiss round is confirmed (rolling leagues: even while later rounds are already being played).', variants: seq(3, (k) => [`round_complete_${nn(k)}`]) },
   { id: 'QUALIFIED', prio: 2, name: true, label: 'QUALIFIED', when: 'A player becomes mathematically sure of the cut (name first).', variants: one('qualified_01') },
-  { id: 'ELIMINATED_MATH', prio: 2, name: true, label: 'OUT OF CONTENTION', when: 'A player can no longer make the cut (name first).', variants: one('eliminated_math_01') },
+  { id: 'ELIMINATED_MATH', prio: 2, name: true, label: 'OUT OF CONTENTION', when: 'A player can no longer make the cut (name first).', variants: [['eliminated_math_01'], ['player_eliminated_01'], ['player_eliminated_02'], ['player_eliminated_03_a', '@name', 'player_eliminated_03_b'], ['player_eliminated_04'], ['player_eliminated_05_a', '@name', 'player_eliminated_05_b']] },
   { id: 'TIEBREAK', prio: 3, label: 'TIEBREAK', when: 'A shared place crosses the cut: tiebreak match.', variants: one('tiebreak_01') },
   { id: 'CUT', prio: 3, label: 'THE CUT', when: 'The league closes into the semifinals: the others are out ("The weaker specimens have been filtered out").',
     variants: seq(3, (k) => [`few_remaining_${nn(k)}`]) },
@@ -76,7 +83,7 @@ export const EVENTS: EventDef[] = [
   { id: 'FINAL_START', prio: 3, label: 'THE FINAL', when: 'START of the final.', variants: seq(4, (k) => [`final_${nn(k)}`]) },
   { id: 'SUDDEN_DEATH', prio: 3, label: 'SUDDEN DEATH', when: 'A knockout match where the loser is out reaches 1–1 (game 3); once per stage of the bracket, not if the match is already over.', variants: one('sudden_death_01') },
   { id: 'KO_ELIMINATED', prio: 3, name: true, label: 'ELIMINATED', when: 'A player loses a knockout or tiebreak match and is out (name first).',
-    variants: [['ko_eliminated_01'], ...seq(5, (k) => [`elimination_${nn(k)}`])] },
+    variants: [['ko_eliminated_01'], ...seq(5, (k) => [`elimination_${nn(k)}`]), ['player_eliminated_06']] },
   { id: 'CHAMPION', prio: 4, name: true, label: 'CHAMPION', when: 'Champion who was the favourite: 1st in the league or seed 1 (name first).', variants: seq(4, (k) => [`winner_${nn(k)}`]) },
   { id: 'CHAMPION_UPSET', prio: 4, name: true, label: 'CHAMPION', when: 'Champion who was not the favourite (name first).', variants: one('champion_upset_01') },
   { id: 'PROTOCOL_END', prio: 2, label: 'PROTOCOL COMPLETE', when: 'Right after the champion.', variants: seq(3, (k) => [`tournament_end_${nn(k)}`]) },
@@ -117,6 +124,11 @@ function alive(s: EventState): number {
   const n = (k.de?.seeds ?? k.el?.seeds ?? []).filter(Boolean).length;
   return n - koAll(k).filter((m) => m.status === 'completed' && winnerOf(m) && koLoserOut(s, m)).length;
 }
+/** How late (past the pick timer) the second call to a single slow player comes: PICK_TIMEOUT at 3 s, this 15 s later. */
+export const OVERTIME_MS = 18000;
+type AnyMatch = { games?: { winner: string; by: string }[]; status?: string; score?: unknown; id?: string; key?: string };
+const allMatches = (s: EventState): AnyMatch[] => [...(s.league?.matches ?? []), ...koAll(s.ko)] as AnyMatch[];
+const matchKey = (m: AnyMatch) => String(m.id ?? m.key);
 /** Log lines added between two states (the log keeps the last six, newest first). */
 function newLog(prev: EventState, next: EventState): string[] {
   if (!prev.log.length) return next.log;
@@ -168,8 +180,12 @@ export function cuesFor(prev: EventState | null, next: EventState, now: number):
     const pending = next.players.filter((p) => !d.confirmed[p]);
     const late = now - d.deadline;
     if (pending.length === 1 && late >= 3000) add(`late:${d.pos.pack}:${pending[0]}`, 'PICK_TIMEOUT', { player: pending[0], check: { pack: d.pos.pack, pick: d.pos.pick, player: pending[0] } });
+    if (pending.length === 1 && late >= OVERTIME_MS) add(`over:${d.pos.pack}:${pending[0]}`, 'DRAFT_OVERTIME', { player: pending[0], check: { pack: d.pos.pack, pick: d.pos.pick, player: pending[0] } });
     else if (pending.length >= 2 && pending.length * 2 >= next.players.length && late >= 5000) add(`slow:${d.pos.pack}`, 'GROUP_SLOW');
   }
+  // the packs went round the table: everyone holds the pack they opened again (pick N+1)
+  const back = next.players.length + 1;
+  if (next.phase === 'draft' && d && pd && d.pos.pack === pd.pos.pack && d.pos.pick === back && pd.pos.pick < back) add(`return:${d.pos.pack}`, 'PACK_RETURN');
   if (ph('deckbuilding')) add('deck', 'DRAFT_COMPLETE');
   if (prev.phase === 'deckbuilding' && (next.phase === 'league' || next.phase === 'ko')) add('play', 'PLAY_START');
   // Swiss only: Champions League and Groups roll (owner, 09/12): no round starts all at once, the round's end speaks instead
@@ -208,6 +224,15 @@ export function cuesFor(prev: EventState | null, next: EventState, now: number):
       else add(`bstart:${st}`, 'BRACKET_ROUND');
     }
     if (k.de && alive(next) <= 4 && alive(prev) > 4) add('few', 'FEW_REMAINING');
+  }
+
+  // game 1 won at the table (the game that decides a match speaks through its result)
+  const prevGames = new Map(allMatches(prev).map((m) => [matchKey(m), (m.games ?? []).length]));
+  for (const m of allMatches(next)) {
+    const g = m.games ?? [];
+    if (g.length !== 1 || (prevGames.get(matchKey(m)) ?? 0) !== 0 || m.status === 'completed' || m.score) continue;
+    if (g[0].by === 'manual' || !g[0].winner) continue;
+    add(`g1:${matchKey(m)}`, 'GAME_WIN', { player: g[0].winner });
   }
 
   // confirmed results, from the commentary (only what is confirmed)
@@ -268,35 +293,52 @@ export interface Spoken {
   parts: { clips: string[]; text: string }[];
   check?: Cue['check'];
 }
-/** The words of a sequence of recordings, a name joined to the line after it ("Miguel. Your hesitation…"). */
+/** The words of a sequence of recordings, a name joined to the line after it ("Miguel. Your hesitation…"), or to the
+ * line before it when that one stops where the name goes ("Game to Miguel."). */
 export function subtitles(clips: string[]): { clips: string[]; text: string }[] {
   const out: { clips: string[]; text: string }[] = [];
   let carry: string[] = [];
   for (const id of clips) {
-    if (CLIP[id]?.set === 'name') { carry.push(id); continue; }
+    if (CLIP[id]?.set === 'name') {
+      const last = out[out.length - 1];
+      // after a line cut where the name goes ("Game to", "Still deciding,"): the name ends that sentence
+      if (last && !carry.length && !/[.!?…]$/.test(last.text)) { last.clips.push(id); last.text += ' ' + (CLIP[id]?.text ?? ''); continue; }
+      carry.push(id); continue;
+    }
     const ids = [...carry, id]; carry = [];
     out.push({ clips: ids, text: ids.map((x) => CLIP[x]?.text ?? '').filter(Boolean).join(' ') });
   }
   if (carry.length) out.push({ clips: carry, text: carry.map((x) => CLIP[x]?.text ?? '').join(' ') });
   return out;
 }
+/** In a variant: where the player's name recording goes. */
+export const NAME_SLOT = '@name';
 /** history: event id → variant indexes already used (no repeat until every variant was said) */
 export type History = Record<string, number[]>;
 
-function pickVariant(id: string, rng: () => number, h: History): number {
-  const n = EVENT[id].variants.length, used = (h[id] ?? []).filter((i) => i < n);
-  const all = [...Array(n).keys()];
+function pickVariant(id: string, rng: () => number, h: History, named = true): number {
+  const vs = EVENT[id].variants, n = vs.length, used = (h[id] ?? []).filter((i) => i < n);
+  // a player without a name recording: only the lines that make sense without the name
+  const ok = (i: number) => named || !vs[i].includes(NAME_SLOT) || vs.every((v) => v.includes(NAME_SLOT));
+  const all = [...Array(n).keys()].filter(ok);
   const free = all.filter((i) => !used.includes(i));
   const pool = free.length ? free : n > 1 ? all.filter((i) => i !== used[used.length - 1]) : all;
   const i = pool[Math.min(pool.length - 1, Math.floor(rng() * pool.length))];
   h[id] = (free.length ? used : []).concat(i);
   return i;
 }
-/** The recordings for an announcement: the player's name first (if they have one), then the line. Mutates `h`. */
+/** The recordings for an announcement: the player's name where the line has its slot, otherwise first (if they have
+ * a name recording), then the line. Mutates `h`. */
 export function render(c: Cue, rng: () => number, h: History): Spoken {
   const clips: string[] = [];
-  if (c.player && NAME_CLIPS[c.player]) clips.push(NAME_CLIPS[c.player]);
-  for (const id of [c.cue, c.then].filter(Boolean) as string[]) clips.push(...EVENT[id].variants[pickVariant(id, rng, h)]);
+  const name = c.player ? NAME_CLIPS[c.player] : undefined;
+  let placed = false;
+  for (const id of [c.cue, c.then].filter(Boolean) as string[]) {
+    const v = EVENT[id].variants[pickVariant(id, rng, h, !!name)];
+    if (v.includes(NAME_SLOT)) placed = true;
+    clips.push(...v.flatMap((x) => (x === NAME_SLOT ? (name ? [name] : []) : [x])));
+  }
+  if (name && !placed) clips.unshift(name);
   const parts = subtitles(clips);
   return { key: c.key, cue: c.cue, prio: c.prio, at: c.at, clips, caption: parts.map((p) => p.text).join(' '), parts, check: c.check };
 }
