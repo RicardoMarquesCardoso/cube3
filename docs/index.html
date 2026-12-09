@@ -639,6 +639,12 @@ p.typed{display:grid}p.typed>span{grid-area:1/1}p.typed>.gh{visibility:hidden}
 .fin small{font-size:9px;color:var(--dim)}
 .fin.on{border-color:var(--a);background:color-mix(in srgb,var(--a) 16%,transparent);color:var(--a)}
 .hrow{display:flex;align-items:center;gap:8px;padding:8px 2px;border-bottom:1px solid var(--line);font-size:11px}
+/* election (09/12, owner): the cards share the height left, so the screen never overflows on a wide or short TV */
+.tv-vot{justify-content:flex-start}
+.tv-vot .tv-cards{flex:1;min-height:0;grid-auto-rows:minmax(0,8.75vw);align-content:center}
+.tv-vot .tv-cards.n2{grid-auto-rows:minmax(0,12vw)}
+.tv-vot .tv-card{min-height:0;height:100%}
+.tv-vot .tv-voters{flex:none}
 </style>
 </head>
 <body>
