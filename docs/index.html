@@ -534,6 +534,11 @@ p.typed{display:grid}p.typed>span{grid-area:1/1}p.typed>.gh{visibility:hidden}
    specific than `.tv-narr`, so on some screens the bubble fell back into the grid as an old side strip and kept a
    band of the screen empty. This selector wins over it; the bubble never takes layout space. */
 .tv>.tv-narr:not(.bgl):not(.tv-banner):not(.tv-link){position:absolute;z-index:6}
+/* THE CUBE's bubble is glass (09/12, owner): the screen keeps its full height and the bubble floats over it,
+   mostly transparent, blurring what is behind it (like iOS) */
+.tv-narr{background:rgba(20,6,10,.28)!important;backdrop-filter:blur(16px) saturate(1.3)!important;-webkit-backdrop-filter:blur(16px) saturate(1.3)!important;border-color:rgba(255,45,45,.55)!important;box-shadow:0 0 1.6vw rgba(255,45,45,.22),inset 0 1px 0 rgba(255,255,255,.08)!important}
+.tv-narr:after{background:rgba(20,6,10,.28)!important;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}
+.tv-narr p,.tv-narr small{text-shadow:0 1px .3vw rgba(0,0,0,.85)}
 </style>
 </head>
 <body>
