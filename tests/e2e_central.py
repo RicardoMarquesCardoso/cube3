@@ -103,7 +103,11 @@ with sync_playwright() as pw:
     act(phone, {'type': 'toSeating'})
     wait_text(tv, 'PACK 1 PASSES'); time.sleep(3); narr('seating'); tv.screenshot(path=f'{SHOTS}/tv-04-seating.png'); tv.set_viewport_size({'width': 1896, 'height': 870}); time.sleep(.6); tv.screenshot(path=f'{SHOTS}/tv-04-seating-short.png'); tv.set_viewport_size({'width': 1920, 'height': 1080})
     act(phone, {'type': 'beginDraft'})
-    time.sleep(2.5); act(phone, {'type': 'confirmPick'}) if not state(phone)['draft']['confirmed'].get('gui') else None
+    # with a TV linked the pick timer starts only after THE CUBE's draft intro (~22 s): confirm once it has started
+    for _ in range(80):
+        time.sleep(0.5)
+        if state(phone)['draft']['confirmed'].get('gui'): break
+        if post(phone, {'op': 'act', 'action': {'type': 'confirmPick'}}).get('ok'): break
     wait_text(tv, 'PACK 1/3'); time.sleep(1)
     for _ in range(220):   # the recorded opening (~21 s), the draft intro (~18 s), then the first pass
         if 'to the left' in (narr('draft') or ''): break

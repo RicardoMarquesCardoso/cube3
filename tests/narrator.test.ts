@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
-import { seeded } from './helpers';
+import { seeded, Sim } from './helpers';
 import { fullEvent } from './fullevent';
 import type { EventState } from '../src/shared/engine';
 import { EVENTS, EVENT, NAME_CLIPS, UNASSIGNED, cuesFor, render, nextFrom, stillDue, lengthMs, History, Spoken, Cue } from '../src/shared/narrator';
@@ -199,5 +199,36 @@ test('sudden death: only where the loser is out, once per stage of the bracket â
     const ids = cues.map((c) => c.cue);
     for (let i = 1; i < ids.length; i++) assert.ok(!(ids[i] === 'SUDDEN_DEATH' && ids[i - 1] === 'SUDDEN_DEATH'), `${f}: ${ids.join(' ')}`);
     assert.ok(ids.includes('CHAMPION') || ids.includes('CHAMPION_UPSET'));
+  }
+});
+
+test('the pick timer starts after THE CUBE has spoken (with a TV linked): draft intro, booster change, first pass', async () => {
+  const { DRAFT_INTRO_MS, boosterMs, PASS_MS, VOICE_MARGIN_MS } = await import('../src/shared/voicetime');
+  const { OVERLAY_MS, TRANSFER_MS } = await import('../src/shared/engine');
+  // the waits cover the longest recording of each moment
+  const longest = (id: string) => Math.max(...EVENT[id].variants.map((v) => lengthMs(v)));
+  assert.ok(DRAFT_INTRO_MS >= longest('DRAFT_START'));
+  assert.ok(boosterMs(2) >= longest('BOOSTER_2') && boosterMs(3) >= longest('BOOSTER_3'));
+  assert.ok(PASS_MS >= Math.max(longest('PASS_LEFT'), longest('PASS_RIGHT')));
+  for (const tv of [true, false]) {
+    const sim = new Sim(); const ps = ['gui', 'zeca', 'lomba', 'miguel'];
+    for (const p of ps) await sim.enter(p);
+    if (tv) await sim.must('gui', { type: 'hostLinkCentral', code: 'K7Q4MX' });
+    await sim.must('gui', { type: 'startVote' });
+    let s = await sim.state();
+    for (const p of ps) s = await sim.must(p, { type: 'castVote', choice: 'VINTAGE' });
+    await sim.must('zeca', { type: 'toFormatVote' });
+    for (const p of ps) { s = await sim.state(); if (s.vote?.phase === 'open' && !s.vote.cast[p]) await sim.must(p, { type: 'castVote', choice: 'champions' }); }
+    await sim.must('lomba', { type: 'toSeating' });
+    const t0 = sim.t;
+    s = await sim.must('gui', { type: 'beginDraft' });
+    assert.equal(s.draft!.startedAt - t0, tv ? DRAFT_INTRO_MS + VOICE_MARGIN_MS : OVERLAY_MS);
+    // pick 1 done: the packs move, the pass line plays, then pick 2's timer
+    sim.t = s.draft!.startedAt;
+    for (const p of ps) s = await sim.must(p, { type: 'confirmPick' });
+    const moved = s.draft!.transferUntil - TRANSFER_MS;
+    sim.t = s.draft!.transferUntil; s = await sim.must('gui', { type: 'tick' });
+    assert.equal(s.draft!.pos.pick, 2);
+    assert.equal(s.draft!.startedAt, tv ? Math.max(moved + TRANSFER_MS, moved + PASS_MS + VOICE_MARGIN_MS) : moved + TRANSFER_MS);
   }
 });
