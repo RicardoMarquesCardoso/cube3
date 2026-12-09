@@ -9,7 +9,7 @@ import { groupTables, GROUP_NAMES } from '../domain/groups';
 import { advanceOdds, oddsLabel, LiveLife } from '../domain/odds';
 import { KoMatch } from '../domain/knockout';
 import { FORMATS, CUBES, describeFormat, formatName, cutSize, cutFor, formatGuide, tiebreakShort, MIN_PLAYERS, MAX_PLAYERS, CARDS_PER_PLAYER, FormatId } from '../domain/event';
-import { rankRows, totalRounds, koLabel } from '../shared/engine';
+import { rankRows, totalRounds, koLabel, rolling, playable, boardMatches, nextMatchOf } from '../shared/engine';
 import { roundName } from '../domain/bracket';
 import type { SwissStanding } from '../domain/swiss';
 import { HeroCube, photoOf } from './Fx';
@@ -397,7 +397,7 @@ function MatchControls({ m, me, busy, act, openCounter, bestOf, host }: { m: Con
   if (m.status === 'awaiting_confirmation') return <MatchOutcome m={m} me={me} host={host} busy={busy} act={act} bestOf={bestOf} />;
   return null;
 }
-function MatchCard({ m, me, now, act, busy, openCounter }: { m: Match } & Pick<Ctx, 'me' | 'now' | 'act' | 'busy' | 'openCounter'>) {
+function MatchCard({ m, me, now, act, busy, openCounter, wait }: { m: Match; /** rolling league: the opponent is still playing */ wait?: string } & Pick<Ctx, 'me' | 'now' | 'act' | 'busy' | 'openCounter'>) {
   const meA = m.a === me, opp = meA ? m.b : m.a;
   const w = m.score ?? (m.status === 'in_progress' ? gameWins(m) : null);
   const score = w ? (meA ? `${w.a}–${w.b}` : `${w.b}–${w.a}`) : 'VS';
@@ -405,15 +405,16 @@ function MatchCard({ m, me, now, act, busy, openCounter }: { m: Match } & Pick<C
   return (
     <div className="panel hot col" style={{ gap: 10, padding: 14 }}>
       <div className="mono row" style={{ fontSize: 10, color: 'var(--mute)', letterSpacing: '.14em' }}>
-        <span>YOUR MATCH // T{m.table}</span>
-        <span className="acc">{lab}{m.status === 'in_progress' && m.startedAt ? ` · ${clock(now - m.startedAt)}` : ''}</span>
+        <span>{m.status === 'ready' ? `YOUR NEXT MATCH // ROUND ${m.round}` : `YOUR MATCH // T${m.table}`}</span>
+        <span className="acc">{wait ? 'WAITING' : lab}{m.status === 'in_progress' && m.startedAt ? ` · ${clock(now - m.startedAt)}` : ''}</span>
       </div>
       <div className="vs">
         <div className="who"><Avatar id={me} on size={64} />{nameOf(me)}</div>
         <span className="mono score">{score}</span>
         <div className="who"><Avatar id={opp} size={64} />{nameOf(opp)}</div>
       </div>
-      <MatchControls m={m} me={me} busy={busy} act={act} openCounter={openCounter} bestOf={2} />
+      {wait ? <div className="mono note center" style={{ color: 'var(--a)', letterSpacing: '.12em' }}>{wait}</div>
+        : <MatchControls m={m} me={me} busy={busy} act={act} openCounter={openCounter} bestOf={2} />}
     </div>
   );
 }
@@ -470,10 +471,14 @@ export function Standings({ s, me, lives }: { s: EventState; me: string | null; 
 }
 export function League(c: Ctx) {
   const { s, me, now, act, busy } = c;
-  const L = s.league!, n = L.round + 1, cur = L.matches.filter((m) => m.round === n);
+  const L = s.league!, n = L.round + 1, roll = rolling(L), cur = boardMatches(L);
   const [help, setHelp] = useState(false);
   const f = s.format ?? 'champions', swiss = L.kind === 'swiss', total = totalRounds(L);
-  const mine = cur.find((m) => m.a === me || m.b === me);
+  // rolling leagues (Champions League, Groups): my next match as soon as it exists, even while my opponent still plays
+  const mine = roll ? (me ? nextMatchOf(L, me) ?? cur.find((m) => m.a === me || m.b === me) : undefined) : cur.find((m) => m.a === me || m.b === me);
+  const busyWith = (p: string) => L.matches.find((x) => (x.a === p || x.b === p) && x.status !== 'completed' && mine && x.round < mine.round);
+  const waitFor = roll && mine && mine.status === 'ready' && !playable(L, mine) ? [mine.a, mine.b].filter((p) => p !== me && busyWith(p)) : [];
+  const wait = waitFor.length ? `WAITING FOR ${waitFor.map((p) => { const x = busyWith(p)!; return `${nameOf(p)}${x.status !== 'ready' ? ` (T${x.table})` : ''}`; }).join(' · ')}` : undefined;
   const isOp = !!me && s.host === me;
   const others = cur.filter((m) => m !== mine);
   const sit = sittingOut(L.schedule[L.round]), groups = L.kind === 'groups';
@@ -498,7 +503,7 @@ export function League(c: Ctx) {
           <span className="mono" style={{ fontSize: 10, color: 'var(--dim)' }}>{swiss ? 'A SWISS BYE COUNTS AS A 2–0 WIN (3 PTS)' : 'BYES AWARD NO POINTS'}</span>
         </div>
       )}
-      {mine && <MatchCard m={mine} {...c} />}
+      {mine && <MatchCard m={mine} {...c} wait={wait} />}
       <div className="col" style={{ gap: 6 }}>
         {others.map((m) => {
           const op = isOp && m.status !== 'completed';
@@ -507,7 +512,7 @@ export function League(c: Ctx) {
           return (
           <div key={m.id} className={`mrow mono ${op ? 'oprow' : ''}`} role={op ? 'button' : undefined} tabIndex={op ? 0 : undefined}
             onClick={op ? run : undefined} aria-label={op ? `Run table ${m.table} as operator` : undefined}>
-            <span style={{ color: 'var(--dim)' }}>{groups ? `${grp(m.a)}·` : ''}T{m.table}</span><span>{nameOf(m.a)}</span>
+            <span style={{ color: 'var(--dim)' }}>{groups ? `${grp(m.a)}·` : ''}{m.status === 'ready' && roll ? `R${m.round}` : `T${m.table}`}</span><span>{nameOf(m.a)}</span>
             <span className="acc" style={{ textAlign: 'center' }}>{m.score ? `${m.score.a}–${m.score.b}` : live ? `${live.a}–${live.b}` : 'VS'}</span>
             <span className="r">{nameOf(m.b)}</span>
             <span className="st" style={{ color: m.status === 'completed' ? 'var(--dim)' : 'var(--a)' }}>
@@ -523,7 +528,7 @@ export function League(c: Ctx) {
         </div>
       ))}
       <Standings s={s} me={me} lives={c.lives} />
-      {me && s.players.includes(me) && (
+      {me && s.players.includes(me) && (!roll || last) && (
         <button className="btn solid" disabled={!done || busy} onClick={() => act({ type: 'nextRound' })}>
           {done ? (last ? (cut === 1 ? 'Decide the champion' : groups ? 'Close the groups' : `Lock top ${cut}`) : `Advance to round ${n + 1}`) : 'Round in progress'}
         </button>

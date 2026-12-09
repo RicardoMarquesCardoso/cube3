@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import type * as net from '../../client/net';
-import { EventState, rankRows, totalRounds } from '../../shared/engine';
+import { EventState, rankRows, totalRounds, boardMatches } from '../../shared/engine';
 import { nameOf } from '../../domain/profiles';
 import { cutFor, tiebreakShort } from '../../domain/event';
 import { advanceOdds, oddsLabel } from '../../domain/odds';
@@ -14,13 +14,15 @@ import { Face, TvFeed, TvSpot, TvMini, useSpotlight } from './kit';
 // standings and the live feed on the right. The spotlight moves to a tenser table after at least 20 s.
 export function TvLeague({ s, now, lives }: { s: EventState; now: number; lives: net.EventLives }) {
   const L = s.league!, r = L.round + 1, f = s.format ?? 'champions', swiss = L.kind === 'swiss';
-  const cur = L.matches.filter((m) => m.round === r);
+  const cur = L.matches.filter((m) => m.round === r); // the round bar: the round not yet closed
+  // the tables (Champions League / Groups roll, 09/12): what is being played or can start now, whatever its round
+  const board = boardMatches(L);
   const sit = sittingOut(L.schedule[L.round]), groups = L.kind === 'groups';
   const rows = rankRows(s), cut = Math.max(1, cutFor(f, s.players.length));
   const odds = swiss || groups ? null : advanceOdds(s.players, L.schedule, L.matches, cut, lives);
-  const feed = useMemo(() => feedOf(cur.map((m): FeedMatch => ({ ...m, tag: `T${m.table}` })), lives, nameOf, 5), [cur, lives]); // eslint-disable-line
-  const sp = useSpotlight(cur, (m) => m.id, lives, now, (a, b) => a.table - b.table);
-  const others = cur.filter((m) => m !== sp);
+  const feed = useMemo(() => feedOf(board.map((m): FeedMatch => ({ ...m, tag: `T${m.table}` })), lives, nameOf, 5), [board, lives]); // eslint-disable-line
+  const sp = useSpotlight(board, (m) => m.id, lives, now, (a, b) => a.table - b.table);
+  const others = board.filter((m) => m !== sp);
   const edge = (m: Match) => { const l = lives[m.id], n = (m.games?.length ?? 0) + 1; return m.status === 'in_progress' && !!l && l.game === n && Math.min(l.life[0], l.life[1]) <= EDGE; };
   const next = r < totalRounds(L) ? `NEXT: ROUND ${r + 1}` : groups ? 'NEXT: SEMIFINALS' : cut > 1 ? `NEXT: TOP ${cut}` : 'LAST ROUND';
   const groupStd = groups ? groupTables(L.groups!, L.matches, nameOf).map((g, gi) => (
@@ -47,7 +49,7 @@ export function TvLeague({ s, now, lives }: { s: EventState; now: number; lives:
         <div className="tv-kot-bar"><b>GROUPS · THE TOP TWO CROSS IN THE SEMIS</b><span>{sit.length ? `BYE // ${sit.map(nameOf).join(' · ')} · ` : ''}ROUND {r}/{totalRounds(L)} · {next}</span></div>
         <div className="tv-grp">
           <div className="tv-grp-tables">{groupStd}</div>
-          <div className="tv-grp-now">{cur.map((m) => <TvMini key={m.id} m={m} live={lives[m.id]} now={now} />)}</div>
+          <div className="tv-grp-now">{board.map((m) => <TvMini key={m.id} m={m} live={lives[m.id]} now={now} />)}</div>
         </div>
       </div>
     );

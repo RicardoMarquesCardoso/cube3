@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { EventState } from '../shared/engine';
 import type * as net from '../client/net';
 import { nameOf, isBot } from '../domain/profiles';
-import { koLabel } from '../shared/engine';
+import { koLabel, activeMatches } from '../shared/engine';
 import { photoOf } from './Fx';
 import { momentsFor, nextMoment, Moment, MOMENT_MS, woundOf, Wound } from '../shared/moments';
 
@@ -85,7 +85,7 @@ const STATE = ['UNHARMED', 'WOUNDED', 'BADLY WOUNDED'];
 /** The other tables in play, so nothing disappears while a moment is on screen. */
 function Strip({ s, lives, skip }: { s: EventState; lives: net.EventLives; skip?: string }) {
   const L = s.league;
-  const ms = L ? L.matches.filter((m) => m.round === L.round + 1 && m.id !== skip && m.status !== 'completed') : [];
+  const ms = L ? activeMatches(L).filter((m) => m.id !== skip && m.status !== 'completed') : [];
   if (!ms.length) return null;
   return (
     <div className="tv-mo-strip">

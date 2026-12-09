@@ -148,7 +148,7 @@ with sync_playwright() as pw:
     def confirm(p):
         scope = p.locator('.lc') if p.locator('.lc').count() else p.locator('main')
         scope.get_by_role('button', name=re.compile(r'^Confirm \d')).first.click()
-    for m in s['league']['matches']:
+    for m in [x for x in s['league']['matches'] if x['round'] == 1]:   # every pairing exists from the start (rolling)
         a, b = by[m['a']], by[m['b']]
         a.locator('.panel.hot').get_by_role('button', name='Start match').click()   # opens the console
         wait_text(b, 'GAME 1')
@@ -188,16 +188,15 @@ with sync_playwright() as pw:
         confirm(a)                       # one tap on one phone closes it
         wait_text(a, 'RESULT LOGGED')
         if two: wait_text(b, 'RESULT LOGGED'); shot(b, '13-confirmed')
-        else: wait_text(b, 'OUTCOME LOGGED'); shot(b, '13b-single-phone-other-card')
+        else: wait_text(b, 'YOUR NEXT MATCH'); shot(b, '13b-single-phone-next-match')   # rolling: straight to the next match
         a.locator('.lc-over').get_by_role('button', name='Close').click()
         if two: b.locator('.lc-over').get_by_role('button', name='Close').click()
-    for p in pages: wait_text(p, 'Advance to round 2')
-    shot(pages[1], '13-round-done')
-    pages[1].get_by_role('button', name='Advance to round 2').click()
+    # rolling rounds (09/12): the last round-1 result closes the round by itself, no button
     for p in pages: wait_text(p, 'ROUND 2/3')
+    shot(pages[1], '13-round-done')
     s = state(host)
     om = [m for m in s['league']['matches'] if m['round'] == 2 and host.who not in (m['a'], m['b'])][0]
-    host.locator('.mrow.oprow', has_text=f"T{om['table']}").click()        # START › as operator
+    host.locator('.mrow.oprow', has_text=om['a'].upper()).filter(has_text='START').click()        # START › as operator
     wait_text(host, 'GAME 1')
     top(host, 'CONCEDE GAME'); top(host, re.compile('TAP AGAIN'))
     top(host, 'CONCEDE GAME'); top(host, re.compile('TAP AGAIN'))

@@ -57,14 +57,14 @@ export const EVENTS: EventDef[] = [
     variants: seq(3, (k) => [`all_selections_complete_${nn(k)}`]) },
   { id: 'DRAFT_COMPLETE', prio: 3, label: 'DRAFT COMPLETE', when: 'The last pick is done: deckbuilding starts.', variants: [['draft_complete', 'deckbuilding_available']] },
   { id: 'PLAY_START', prio: 2, label: 'DECKS LOCKED', when: 'Every deck is ready: the first round is paired.', variants: seq(3, (k) => ['decks_locked', `matches_assigned_${nn(k)}`]) },
-  { id: 'ROUND_START', prio: 2, label: 'NEW ROUND', when: 'A new league/Swiss round is paired (from round 2).', variants: seq(3, (k) => [`new_round_${nn(k)}`, `matches_assigned_${nn(k)}`]) },
+  { id: 'ROUND_START', prio: 2, label: 'NEW ROUND', when: 'A new Swiss round is paired (from round 2). Not in Champions League / Groups: their rounds roll.', variants: seq(3, (k) => [`new_round_${nn(k)}`, `matches_assigned_${nn(k)}`]) },
   { id: 'MATCH_START', prio: 1, label: 'MATCHES UNDERWAY', when: 'The first START of a league/Swiss round, or of the first round of an elimination bracket.', variants: seq(3, (k) => [`match_start_${nn(k)}`]) },
   { id: 'RESULT', prio: 1, label: 'RESULTS', when: 'League match confirmed, ordinary win ("Results registered…": about the round, no name). At most one ordinary result (win or draw) per round.', variants: seq(3, (k) => [`result_${nn(k)}`]) },
   { id: 'RESULT_UPSET', prio: 2, name: true, label: 'UPSET', when: 'League match confirmed: the winner had 3+ points fewer before it (winner\'s name first).', variants: one('result_upset_01') },
   { id: 'RESULT_COMEBACK', prio: 2, name: true, label: 'COMEBACK', when: 'League match confirmed: the winner lost game 1 (winner\'s name first).', variants: one('result_comeback_01') },
   { id: 'RESULT_EDGE', prio: 2, name: true, label: 'ON THE EDGE', when: 'League match confirmed: the winner finished on 3 life or less (winner\'s name first).', variants: one('result_edge_01') },
   { id: 'RESULT_DRAW', prio: 1, label: 'DRAW', when: 'League match confirmed 1–1. At most one ordinary result (win or draw) per round.', variants: one('result_draw_01') },
-  { id: 'ROUND_COMPLETE', prio: 1, label: 'ROUND COMPLETE', when: 'Every match of a league/Swiss round is confirmed.', variants: seq(3, (k) => [`round_complete_${nn(k)}`]) },
+  { id: 'ROUND_COMPLETE', prio: 1, label: 'ROUND COMPLETE', when: 'The last match of a league/Swiss round is confirmed (rolling leagues: even while later rounds are already being played).', variants: seq(3, (k) => [`round_complete_${nn(k)}`]) },
   { id: 'QUALIFIED', prio: 2, name: true, label: 'QUALIFIED', when: 'A player becomes mathematically sure of the cut (name first).', variants: one('qualified_01') },
   { id: 'ELIMINATED_MATH', prio: 2, name: true, label: 'OUT OF CONTENTION', when: 'A player can no longer make the cut (name first).', variants: one('eliminated_math_01') },
   { id: 'TIEBREAK', prio: 3, label: 'TIEBREAK', when: 'A shared place crosses the cut: tiebreak match.', variants: one('tiebreak_01') },
@@ -172,12 +172,15 @@ export function cuesFor(prev: EventState | null, next: EventState, now: number):
   }
   if (ph('deckbuilding')) add('deck', 'DRAFT_COMPLETE');
   if (prev.phase === 'deckbuilding' && (next.phase === 'league' || next.phase === 'ko')) add('play', 'PLAY_START');
-  if (next.phase === 'league' && next.league && prev.league && next.league.round > prev.league.round) add(`round:${next.league.round + 1}`, 'ROUND_START');
+  // Swiss only: Champions League and Groups roll (owner, 09/12): no round starts all at once, the round's end speaks instead
+  if (next.phase === 'league' && next.league?.kind === 'swiss' && prev.league && next.league.round > prev.league.round) add(`round:${next.league.round + 1}`, 'ROUND_START');
   // the first START of a league round
   if (next.phase === 'league' && next.league) {
     const r = next.league.round + 1;
+    if (next.league.kind !== 'swiss' && r > 1) { /* rolling: only the league's first START */ } else {
     const started = (s: EventState) => (s.league?.matches ?? []).some((m) => m.round === r && m.startedAt);
     if (started(next) && !started(prev)) add(`mstart:${r}`, 'MATCH_START');
+    }
   }
 
   // knockout
