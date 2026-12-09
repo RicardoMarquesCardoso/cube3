@@ -4,10 +4,9 @@
   //  hit:  shown in the life counter (outlined bubble) when the player takes more than 3 damage
   //        in one go, drops below 10 or below 5, or recovers life. Picked at random, no repeats
   //        until the list runs out.
-  // Per player: pick (identity screen); in the life counter: dmg (one hit of dmgMin+ damage),
+  // Per player: pick (identity screen); in the life counter: dmg (one hit of 3+ damage; dmgMin overrides),
   // low (drops below 10 or below 5), heal (gains life), win / lose (a life total reaches 0:
   // that player "loses", the opponent "wins"; the counter still decides nothing).
-  // Lines marked // P are placeholders written by Claude, to be replaced.
   const CAMEL_FACTS = [
         "Um camelo pode beber até 100 litros de água em poucos minutos.",
         "Um camelo armazena gordura, e não água, nas bossas.",
@@ -62,87 +61,88 @@
   ];
   const Q = {
     GUI: {
-      dmgMin: 3,
-      pick: ["Hoje há combo."], // P
+      pick: ["Desculpem o atraso!"],
       dmg: ["Ei! Olha aí"],
-      low: ["Calma, ainda tenho outs."], // P
-      heal: ["Ai q bô"],
+      low: ["Tem calma que ainda te fodo."],
+      heal: ["Ai q bô!"],
       win: ["É só pintar o combo"],
       lose: ["Fodasse!"]
     },
     CAMELO: {
-      pick: ["Ratatatatatata!"],
+      pick: ["O Miguel é que diz Ratatatata!"],
       dmg: CAMEL_FACTS,
       low: CAMEL_FACTS,
       heal: ["Mmm, sabe a galinha!"],
-      win: ["Um camelo nunca esquece. Nem perdoa."], // P
+      win: CAMEL_FACTS,
       lose: ["Nunca sai terrenos!"]
     },
     ZECA: {
-      pick: ["Tipo…"],
-      dmg: ["Tipo… isso doeu."], // P
-      low: ["Tipo… estou bem. Mais ou menos."], // P
-      heal: ["Tipo, nem senti."], // P
-      win: ["Tipo… ganhei?"], // P
-      lose: ["Tipo… pronto."] // P
+      pick: ["The rrrivers will rrrun rrred"],
+      dmg: ["Tinhas mana para isso?"],
+      low: ["Tá bem! Sou eu a jogar?"],
+      heal: ["Lifelink, nunca ouviste falar?"],
+      win: ["Ninguém viu nada, pois não?"],
+      lose: ["Pah se for para isto não jogo mais"]
     },
     LOMBA: {
       pick: ["Fazer esse, já venho!"],
-      dmg: ["Espera, pausa, já venho!"], // P
-      low: ["Vou só ali e volto já."], // P
-      heal: ["Voltei! Perdi alguma coisa?"], // P
-      win: ["Ganhei. Agora vou mesmo ali."], // P
-      lose: ["Pronto, já venho… no próximo."] // P
+      dmg: ["Cortesia do Salazar!"],
+      low: ["Alguém que faça um risco..."],
+      heal: ["Verde como a erva"],
+      win: ["Anda cá ao pai!"],
+      lose: ["Decisão minha! Não há cá choros!"]
     },
     MIGUEL: {
-      pick: ["Venho em paz. Mais ou menos."], // P
-      dmg: ["Ofereço a outra face."], // P
-      low: ["Isto é uma provação."], // P
-      heal: ["Ressuscitei."], // P
-      win: ["Está consumado."], // P
-      lose: ["Perdoai-lhes, que não sabem o que jogam."] // P
+      pick: ["Chama-me Robalo, é mais gamer!"],
+      dmg: ["Come on Cuh!"],
+      low: ["Meat is not on the menu."],
+      heal: ["Modo Bróculos Ativado!"],
+      win: ["White MJ and it aint Jackson!"],
+      lose: ["That's some cheeeeese!"]
     },
     AFONSO: {
-      pick: ["Já li as regras todas."], // P
-      dmg: ["Isso não está nas regras, pois não?"], // P
-      low: ["Estatisticamente, ainda dá."], // P
-      heal: ["Tudo calculado."], // P
-      win: ["Como previsto."], // P
-      lose: ["Vou rever as minhas escolhas."] // P
+      pick: ["Let him cook."],
+      dmg: ["Bro, chill."],
+      low: ["It's over… or is it?"],
+      heal: ["Never in doubt."],
+      win: ["I had to do it to em"],
+      lose: ["It is what it is."]
     },
     MARQUES: {
-      pick: ["O Marquês chegou."], // P
-      dmg: ["Ei, cuidado com o boné!"], // P
-      low: ["Relaxa, está tudo controlado."], // P
-      heal: ["Fresquinho."], // P
-      win: ["Classe é classe."], // P
-      lose: ["Não vi nada, estava de óculos."] // P
+      pick: ["Não arrumo que já fiz a app"],
+      dmg: ["*Sorriso Nervoso*"],
+      low: ["Empate?"],
+      heal: ["Já vais ver o que é bom para a tosse!"],
+      win: ["Obviamente!"],
+      lose: ["Que piroco!"]
     },
     LAGRIFA: {
-      pick: ["A obra-prima começa agora."], // P
-      dmg: ["Borraste-me a tela!"], // P
-      low: ["Isto é arte abstrata."], // P
-      heal: ["Um retoque e fica nova."], // P
-      win: ["Assinado: Lagrifa."], // P
-      lose: ["Os génios nunca são compreendidos."] // P
+      pick: ["Emrraaakul!"],
+      dmg: ["Annihilator 6, isso é que era!"],
+      low: ["Falta um turno para o Emrakul!"],
+      heal: ["Nem queria!"],
+      win: ["Reanimates!"],
+      lose: ["Que piroco de draws"]
     },
     MARCELO: {
-      pick: ["Chegou o mago."], // P
-      dmg: ["Isso não era suposto acontecer."], // P
-      low: ["Ainda tenho um truque na manga."], // P
-      heal: ["Magia."], // P
-      win: ["Abracadabra, perdeste."], // P
-      lose: ["O truque falhou."] // P
+      pick: ["Não preferiam fazer em casa?"],
+      dmg: ["Isso pode-se fazer?"],
+      low: ["Alguém me explica o que está a acontecer?"],
+      heal: ["Ah, então era assim que se fazia!"],
+      win: ["O que é ‘Convoke’?"],
+      lose: ["Não percebo!"]
     }
   };
   // shared with the TV (big moments when a match is decided)
   window.X3_QUOTES = Q;
-  const PICK_MS = 5000, HIT_HOLD_MS = 6000, TYPE_CPS = 40, BIG_HIT = 4;
+  const PICK_MS = 5000, HIT_HOLD_MS = 6000, TYPE_CPS = 40, BIG_HIT = 3;
   const COUNTER_KINDS = ["dmg", "low", "heal", "win", "lose"];
   const RM = matchMedia("(prefers-reduced-motion: reduce)");
   const nk = s => (s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toUpperCase();
   const bags = new Map();
-  function draw(key, kind) {
+  // every phrase on the phone is shown between “ ” (the TV adds the same marks itself)
+  const draw = (key, kind) => { const q = drawRaw(key, kind); return q ? "\u201C" + q + "\u201D" : q; };
+  function drawRaw(key, kind) {
     const list = Q[key] && Q[key][kind];
     if (!list || !list.length) return null;
     if (list.length === 1) return list[0];
