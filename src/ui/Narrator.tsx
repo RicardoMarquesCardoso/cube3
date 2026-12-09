@@ -33,6 +33,45 @@ function playClip(id: string): Promise<boolean> {
 }
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+// ───────── one voice only ─────────
+// Two TV pages open (a second tab, or one left open from an older version) would each play the event:
+// the same moment twice, one under the other. Only the newest TV page in this browser speaks; the others
+// show the bubble in silence.
+const OWNER_KEY = 'cube3.voice.owner';
+const ME = Math.random().toString(36).slice(2);
+function claimVoice() { try { localStorage.setItem(OWNER_KEY, JSON.stringify({ id: ME, at: Date.now() })); } catch { /* private mode */ } }
+function ownVoice(): boolean {
+  try {
+    const o = JSON.parse(localStorage.getItem(OWNER_KEY) ?? 'null');
+    if (!o || o.id === ME) return true;
+    if (Date.now() - o.at > 5000) { claimVoice(); return true; } // the other page is gone
+    return false;
+  } catch { return true; }
+}
+let claimed = false;
+function keepVoice() {
+  if (claimed) return; claimed = true;
+  claimVoice();
+  setInterval(() => { try { const o = JSON.parse(localStorage.getItem(OWNER_KEY) ?? 'null'); if (!o || o.id === ME || Date.now() - o.at > 5000) claimVoice(); } catch { /* */ } }, 1000);
+}
+
+/** The build this page runs (app.js?v=…), and whether a newer one is published: an old page never speaks. */
+const myBuild = (() => { try { return (document.querySelector('script[src*="app.js?v="]') as HTMLScriptElement | null)?.src.split('v=')[1] ?? ''; } catch { return ''; } })();
+export function useNewBuild(): boolean {
+  const [stale, setStale] = useState(false);
+  useEffect(() => {
+    if (!myBuild) return;
+    const look = () => fetch('index.html', { cache: 'no-cache' }).then((r) => (r.ok ? r.text() : '')).then((h) => {
+      const v = /app\.js\?v=([0-9a-f]+)/.exec(h)?.[1];
+      if (v && v !== myBuild) setStale(true);
+    }).catch(() => { /* offline: keep going */ });
+    void look();
+    const t = setInterval(look, 60000);
+    return () => clearInterval(t);
+  }, []);
+  return stale;
+}
+
 export interface NarratorView { caption: string; speaking: boolean }
 
 /**
@@ -50,6 +89,7 @@ export function useNarrator(state: EventState | null, now: number, audible: bool
   const busy = useRef(false);
   const [cur, setCur] = useState<{ caption: string; ended: number | null } | null>(null);
   latest.current = state;
+  useEffect(keepVoice, []);
 
   // new announcements: on every new state, and every second in the draft (the pick timer)
   const draftTick = state?.phase === 'draft' ? Math.floor(now / 1000) : 0;
@@ -82,7 +122,7 @@ export function useNarrator(state: EventState | null, now: number, audible: bool
     const t0 = Date.now(), n0 = now;
     void (async () => {
       setCur({ caption: line.caption, ended: null });
-      if (audible) {
+      if (audible && ownVoice()) {
         const have = await installed();
         for (const [i, id] of line.clips.entries()) {
           if (!have.has(id)) { console.warn('voice: not installed', id); continue; }
