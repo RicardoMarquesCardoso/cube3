@@ -99,3 +99,27 @@ number,category,filename,text
 098,12 Player Names,name_lagrifa,Lagrifa.
 099,12 Player Names,name_marcelo,Marcelo.
 100,12 Player Names,name_fantasma,Fantasma.
+101,05 Draft,pack_return_01,"Look what came back. Apparently, nobody wanted your leftovers."
+102,05 Draft,pack_return_02,A familiar pack. I hope you remember what you passed.
+103,05 Draft,pack_return_03,Back where it started. Try to make something of it.
+104,06 Pick Timeout,draft_overtime_01_a,"Still deciding,"
+105,06 Pick Timeout,draft_overtime_01_b,Fascinating.
+106,06 Pick Timeout,draft_overtime_02,"This is a draft, not a philosophical exercise."
+107,06 Pick Timeout,draft_overtime_03_a,"I would suggest choosing,"
+108,06 Pick Timeout,draft_overtime_03_b,But apparently suggestions are ineffective.
+109,08 Match Results,game_win_01,Victory. Try not to confuse success with competence.
+110,08 Match Results,game_win_02_a,Game to
+111,08 Match Results,game_win_02_b,The evidence is accumulating.
+112,08 Match Results,game_win_03_a,Victory for
+113,08 Match Results,game_win_03_b,The experiment continues.
+114,08 Match Results,game_win_04,This one is yours. The opponent has been appropriately processed.
+115,08 Match Results,game_win_05_a,A point for
+116,08 Match Results,game_win_05_b,Do not celebrate prematurely.
+117,09 League Progress,player_eliminated_01,Your participation has reached its natural conclusion.
+118,09 League Progress,player_eliminated_02,Eliminated. The data is not particularly surprising.
+119,09 League Progress,player_eliminated_03_a,The experiment is over for
+120,09 League Progress,player_eliminated_03_b,Your results will be preserved.
+121,09 League Progress,player_eliminated_04,You are no longer required. Thank you for your contribution.
+122,09 League Progress,player_eliminated_05_a,One less variable.
+123,09 League Progress,player_eliminated_05_b,Eliminated.
+124,10 Playoffs,player_eliminated_06,Removed from contention. The Cube is unimpressed.

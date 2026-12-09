@@ -37,7 +37,7 @@ phones ──intentions──▶ Edge Function cube3-act ──validates with sr
 | `src/ui/` | Phone screens (`Screens.tsx`, life console in `LifeCounter.tsx`, operator console in `Operator.tsx`) |
 | `src/ui/tv/` | TV screens, one file per phase, shared pieces in `kit.tsx`; `src/ui/Central.tsx` connects them to the event |
 | `src/shared/narrator.ts` | THE CUBE's voice: which recordings play at each moment, variants, player names, queue |
-| `src/shared/voice.ts` + `public/voice/` | The 100 recordings (70 originals, 20 event lines, 10 names) |
+| `src/shared/voice.ts` + `public/voice/` | The 124 recordings (70 originals, 20 + 24 event lines, 10 names) |
 | `public/x3-*.js` | Extra portraits and player phrases (DOM overlays) |
 | `supabase/` | SQL migration and the generated function bundle |
 | `docs/` | Built site served by GitHub Pages |
