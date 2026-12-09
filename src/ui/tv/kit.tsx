@@ -5,7 +5,7 @@ import type * as net from '../../client/net';
 import type { KoMatch } from '../../domain/knockout';
 import { nameOf, isBot } from '../../domain/profiles';
 import { type Match } from '../../domain/league';
-import { photoOf } from '../Fx';
+import { photoOf, woundSetOf } from '../Fx';
 import { qrMatrix, qrPath } from '../../domain/qr';
 import { FeedItem, EDGE } from '../feed';
 import { woundState, woundLevel } from '../../domain/life';
@@ -41,12 +41,12 @@ export const matchStatus = (m: { status: string; games?: unknown[]; gameStartedA
 /** A player's face. With `life`, it shows the wounded portrait for that life (Normal 16+, Wounded 11–15,
  *  Badly wounded ≤10, like the table console), crossfading between the three and framed by the wound level. */
 export function Face({ id, size, lit, dim, life }: { id: string; size: number; lit?: boolean; dim?: boolean; life?: number }) {
-  const src = photoOf(id), set = life !== undefined ? WOUNDS[id] : undefined;
+  const src = photoOf(id), set = life !== undefined ? woundSetOf(id, WOUNDS[id]) : undefined;
   const w = life !== undefined ? woundState(life) : null;
   return (
     <div className={`tv-face ${lit ? 'lit' : ''} ${dim ? 'dim' : ''} ${w ? `wd w${woundLevel(w)}` : ''}`} style={{ width: size, height: size }}>
       {set ? WOUND_STATES.map((k) => <img key={k} src={set[k] ?? set.normal ?? src} alt="" className={k === w ? 'on' : ''} />)
-        : src ? <img src={src} alt="" /> : <span style={{ fontSize: `${Math.round(size * 0.26)}px` }}>{isBot(id) ? 'BOT' : nameOf(id).slice(0, 2)}</span>}
+        : src ? <img src={src} alt="" className="on" /> : <span style={{ fontSize: `${Math.round(size * 0.26)}px` }}>{isBot(id) ? 'BOT' : nameOf(id).slice(0, 2)}</span>}
     </div>
   );
 }
