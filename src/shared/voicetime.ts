@@ -17,3 +17,7 @@ export const DRAFT_INTRO_MS = len(['draft_format', 'draft_rules', 'draft_start']
 export const boosterMs = (pack: number) => longest(ks(3).map((k) => [`pack_complete_${k}`, pack >= 3 ? 'booster_3_01' : 'booster_2_01']));
 /** The pass line said on the first pass of a booster (before pick 2). */
 export const PASS_MS = longest(ks(4).flatMap((k) => [[`pass_left_${k}`], [`pass_right_${k}`]]));
+/** The end of the draft (deckbuilding clock): "Draft complete…" then "Deckbuilding is now available…". */
+export const DECK_INTRO_MS = len(['draft_complete', 'deckbuilding_available']);
+/** Announcements the server waits for: the TV cuts whatever it is saying to start these at once (src/ui/Narrator.tsx). */
+export const TIMED_CUES = ['DRAFT_START', 'BOOSTER_2', 'BOOSTER_3', 'PASS_LEFT', 'PASS_RIGHT', 'DRAFT_COMPLETE'];

@@ -13,7 +13,7 @@ import { KoKey, KoMatch, Playoff, finalFrom, playoffRound, playoffAdvance, brack
 import { tally, resolveRound } from '../domain/vote';
 import { FORMATS, CUBES, formatValidFor, formatName, cutSize, cutFor, swissRounds, validN, MAX_PLAYERS, MIN_PLAYERS, FormatId } from '../domain/event';
 import { isProfile, isBot, nameOf } from '../domain/profiles';
-import { DRAFT_INTRO_MS, boosterMs, PASS_MS, VOICE_MARGIN_MS } from './voicetime';
+import { DRAFT_INTRO_MS, boosterMs, PASS_MS, DECK_INTRO_MS, VOICE_MARGIN_MS } from './voicetime';
 
 export const OVERLAY_MS = 1900;
 export const TRANSFER_MS = 5000; // the TRANSFER beat between picks (owner: 5 s)
@@ -168,17 +168,20 @@ function setChoice(s: EventState, v: VoteState, id: string) { if (v.kind === 'cu
 /** After the draft: build decks, no time limit. Bots are ready at once. */
 function startDeckbuilding(s: EventState, now: number, tel: Tel[]) {
   s.phase = 'deckbuilding';
-  s.deck = { startedAt: now, ready: Object.fromEntries(s.players.filter(isBot).map((p) => [p, now])) };
+  // with a TV linked the clock starts once THE CUBE has said "Draft complete… deckbuilding available" (owner, 09/12)
+  const at = Math.max(now, afterVoice(s, now, DECK_INTRO_MS));
+  s.deck = { startedAt: at, ready: Object.fromEntries(s.players.filter(isBot).map((p) => [p, at])) };
   announce(s, 'DRAFT COMPLETE. BUILD YOUR DECK.', now);
   log(s, 'DECKBUILDING // NO TIME LIMIT. TAP READY WHEN YOUR DECK IS SLEEVED.');
   tel.push({ type: 'deckbuilding_started', data: { players: s.players.length } });
 }
-function endDeckbuilding(s: EventState, now: number, tel: Tel[], forced: boolean) {
+function endDeckbuilding(s: EventState, at: number, tel: Tel[], forced: boolean) {
   const dk = s.deck!;
+  const now = Math.max(at, dk.startedAt); // never before the clock started (THE CUBE still speaking)
   s.deck = { ...dk, endedAt: now, forced };
   tel.push({ type: 'deckbuilding_completed', data: { ms: now - dk.startedAt, forced, ready: Object.keys(dk.ready).length } });
   log(s, forced ? `OPERATOR OVERRIDE \u2014 PLAY STARTS // DECKBUILDING ${mmss(now - dk.startedAt)}` : `ALL DECKS LOCKED // DECKBUILDING ${mmss(now - dk.startedAt)}`);
-  startLeague(s, now, tel);
+  startLeague(s, at, tel);
 }
 const mmss = (ms: number) => { const t = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
 /** After deckbuilding: the league (round robin or swiss) or the single elimination draw. */
@@ -952,10 +955,11 @@ export function apply(state: EventState, secret: Secret, action: Action, ctx: Ct
         const dk = s.deck!, was = dk.ready[p] !== undefined;
         if (action.ready === was) break;
         const ready = { ...dk.ready };
-        if (action.ready) ready[p] = ctx.now; else delete ready[p];
+        const at = Math.max(ctx.now, dk.startedAt); // ready while THE CUBE still speaks: counts as 00:00
+        if (action.ready) ready[p] = at; else delete ready[p];
         s.deck = { ...dk, ready };
-        tel.push({ type: action.ready ? 'deck_ready' : 'deck_unready', data: { player: p, ms: ctx.now - dk.startedAt } });
-        log(s, action.ready ? `${nameOf(p)} \u2014 DECK LOCKED (${mmss(ctx.now - dk.startedAt)})` : `${nameOf(p)} \u2014 BACK TO BUILDING`);
+        tel.push({ type: action.ready ? 'deck_ready' : 'deck_unready', data: { player: p, ms: at - dk.startedAt } });
+        log(s, action.ready ? `${nameOf(p)} \u2014 DECK LOCKED (${mmss(at - dk.startedAt)})` : `${nameOf(p)} \u2014 BACK TO BUILDING`);
         beep(s, action.ready ? 660 : 300, 0.1, 'sine');
         if (s.players.every((x) => ready[x] !== undefined)) endDeckbuilding(s, ctx.now, tel, false);
         break;
