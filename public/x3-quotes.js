@@ -62,10 +62,10 @@
   const Q = {
     GUI: {
       pick: ["Desculpem o atraso!"],
-      dmg: ["Ei! Olha aí", "Dass...", "Já tinhas passado!"],
+      dmg: ["Ei! Olha aí", "Dass...", "Já tinhas passado!", "MAS QUAL É A NECESSIDADE?!", "MAS EU FIZ ALGUMA COISA?!"],
       low: ["Tem calma que ainda te fodo."],
       heal: ["Ai q bô!"],
-      win: ["É só pintar o combo", "Keep it simple", "Chupou!"],
+      win: ["É só pintar o combo", "Keep it simple", "Chupou!", "É lidar!"],
       lose: ["Fodasse!", "Toda a gente sabe baralhar menos eu.", "Por isso é que eu so curto draftar"]
     },
     CAMELO: {
@@ -78,26 +78,26 @@
     },
     ZECA: {
       pick: ["The rrrivers will rrrun rrred"],
-      dmg: ["Tinhas mana para isso?", "Tens terrenos?", "Deixa ver essa carta."],
+      dmg: ["Tinhas mana para isso?", "Tens terrenos?", "Deixa ver essa carta.", "The ring… it burns!"],
       low: ["Tá bem! Sou eu a jogar?"],
       heal: ["Lifelink, nunca ouviste falar?"],
-      win: ["Ninguém viu nada, pois não?", "Foi tudo limpinho.", "Tá demasiado fácil"],
+      win: ["Ninguém viu nada, pois não?", "Foi tudo limpinho.", "Tá demasiado fácil", "All shall kneel before me.", "One does not simply lose to me."],
       lose: ["Pah se for para isto não jogo mais", "Sempre a baralhar o caralho do deck.", "Depois sou eu o batoteiro"]
     },
     LOMBA: {
       pick: ["Fazer esse, já venho!"],
-      dmg: ["Cortesia do Salazar!", "Vou ali buscar vida e já venho.", "Ó pá, assim não dá!"],
+      dmg: ["Cortesia do Salazar!", "Vou ali buscar vida e já venho.", "Ó pá, assim não dá!", "Ó mãe, estão a bater no pai!"],
       low: ["Alguém que faça um risco..."],
       heal: ["Verde como a erva"],
-      win: ["Anda cá ao pai!", "Shhhhhh, o Pai cuida!", "Come a sopinha!"],
+      win: ["Anda cá ao pai!", "Shhhhhh, o Pai cuida!", "Come a sopinha!", "O pai avisou!", "O pai ainda manda nesta casa!"],
       lose: ["Decisão minha! Não há cá choros!", "Vou ali chorar e já venho.", "A próxima é minha."]
     },
     MIGUEL: {
       pick: ["Chama-me Robalo, é mais gamer!"],
-      dmg: ["Come on Cuh!", "Tens a certeza?", "Ok. Passa!"],
+      dmg: ["Come on Cuh!", "Tens a certeza?", "Ok. Passa!", "BRO, I'M GETTING FARMED!"],
       low: ["Meat is not on the menu."],
       heal: ["Modo Bróculos Ativado!"],
-      win: ["White MJ and it aint Jackson!", "ROBALÃO!", "GG, no re."],
+      win: ["White MJ and it aint Jackson!", "ROBALÃO!", "GG, no re.", "ABSOLUTE CINEMA!"],
       lose: ["That's some cheeeeese!", "Come on bruh, I was lagging.", "Vou para o Porto."]
     },
     AFONSO: {
@@ -105,23 +105,23 @@
       dmg: ["Bro, chill.", "Emotional damage!", "Ouch. Noted."],
       low: ["It's over… or is it?"],
       heal: ["Never in doubt."],
-      win: ["I had to do it to em", "Too easy.", "Built different."],
-      lose: ["It is what it is.", "Pain.", "We go again."]
+      win: ["I had to do it to em", "Too easy.", "Built different.", "DOMAIN EXPANSION!"],
+      lose: ["It is what it is.", "Pain.", "We go again.", "I was not familiar with your game."]
     },
     MARQUES: {
       pick: ["Não arrumo que já fiz a app"],
-      dmg: ["*Sorriso Nervoso*", "Isso não está nos testes!", "Vou abrir um bug."],
+      dmg: ["*Sorriso Nervoso*", "Isso não está nos testes!", "Vou abrir um bug.", "Isso passou na revisão?"],
       low: ["Empate?"],
       heal: ["Já vais ver o que é bom para a tosse!"],
       win: ["Obviamente!", "Funciona como previsto.", "A app nunca mente."],
-      lose: ["Que piroco!", "Bug na app, de certeza.", "Vou rever o código."]
+      lose: ["Que piroco!", "Bug na app, de certeza.", "Vou rever o código.", "It works in theory."]
     },
     LAGRIFA: {
       pick: ["Emrraaakul!"],
       dmg: ["Annihilator 6, isso é que era!", "Só tenho 3 terrenos, calma!", "Quando o Emrakul chegar falamos."],
       low: ["Falta um turno para o Emrakul!"],
       heal: ["Nem queria!"],
-      win: ["Reanimates!", "Marca aí Camelo!", "Combalhada!"],
+      win: ["Reanimates!", "Marca aí Camelo!", "Combalhada!", "THE END IS HERE!", "THE ELDRAZI HAVE AWAKENED!"],
       lose: ["Que piroco de draws", "Nem um terreno para o Emrakul.", "Quinze terrenos e nenhum veio."]
     },
     MARCELO: {
@@ -129,7 +129,7 @@
       dmg: ["Isso pode-se fazer?", "Já acabou Jéssica?", "Espera, posso responder a isso?"],
       low: ["Alguém me explica o que está a acontecer?"],
       heal: ["Ah, então era assim que se fazia!"],
-      win: ["O que é ‘Convoke’?", "Ain't no sunshine!", "No Woman No Cry."],
+      win: ["O que é ‘Convoke’?", "Ain't no sunshine!", "No Woman No Cry.", "I Have a Dream."],
       lose: ["Não percebo!", "Kinda Racist.", "Tenho de estudar o deck..."]
     }
   };
