@@ -86,10 +86,10 @@
     },
     LOMBA: {
       pick: ["Fazer esse, já venho!"],
-      dmg: ["Cortesia do Salazar!", "Vou ali buscar vida e já venho.", "Ó pá, assim não dá!", "Ó mãe, estão a bater no pai!"],
+      dmg: ["Vou ali buscar vida e já venho.", "Ó pá, assim não dá!"],
       low: ["Alguém que faça um risco..."],
       heal: ["Verde como a erva"],
-      win: ["Anda cá ao pai!", "Shhhhhh, o Pai cuida!", "Come a sopinha!", "O pai avisou!", "O pai ainda manda nesta casa!"],
+      win: ["Anda cá ao pai!", "Shhhhhh, o Pai cuida!", "Come a sopinha!", "O pai avisou!", "O pai ainda manda nesta casa!", "Cortesia do Salazar!"],
       lose: ["Decisão minha! Não há cá choros!", "Vou ali chorar e já venho.", "A próxima é minha."]
     },
     MIGUEL: {
