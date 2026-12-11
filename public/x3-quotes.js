@@ -133,12 +133,12 @@
       lose: ["Não percebo!", "Kinda Racist.", "Tenho de estudar o deck..."]
     },
     "DR.PAULO": {
-      pick: ["O Doutor chegou. Quem está doente?"],
-      dmg: ["Isto vai ficar com cicatriz!", "Nada que um Ben-u-ron não resolva.", "Doeu-me a mim, imagina a ti."],
-      low: ["Pulsação fraca, mas ainda há esperança!", "Alguém chame um médico! Ah, sou eu."],
-      heal: ["Receitei-me a mim próprio!"],
-      win: ["Diagnóstico: estás lixado.", "Próximo paciente!", "Operação bem-sucedida. O paciente não resistiu."],
-      lose: ["Isto não vem nos livros de medicina.", "Vou passar um atestado de azar.", "Doutor sou eu, mas hoje precisava de um."]
+      pick: ["Sim! O Paulo vem!"],
+      dmg: ["Doeu-me a mim, imagina a ti.", "Mais um bocadinho e tinha de preencher papelada.", "Não mexas. Quero ver se volta ao sítio sozinho.", "Interessante. A dor é toda tua.", "Isto vai deixar sequelas. Emocionais, pelo menos."],
+      low: ["Pulsação fraca, caráter intacto.", "Tenho boas e más notícias. Esqueci-me das boas.", "Se alguém perguntar, morri de causas naturais."],
+      heal: ["O tratamento é caro, mas funciona.", "Recuperação impressionante. Não estava à espera.", "A medicina moderna é uma coisa linda."],
+      win: ["Diagnóstico: Fodeu.", "O paciente não resistiu.", "Lamento informar que não há nada a fazer.", "Hora da autópsia.", "Não sobreviveu à consulta.", "Declaro óbito. Próximo!", "A família pode vir buscar os pertences.", "Tenho aqui um atestado de óbito fresquinho."],
+      lose: ["Claramente preciso de uma segunda opinião.", "Quem é que deixou este paciente operar?", "O prognóstico era bom. O médico é que não.", "Tenho de deixar de me automedicar."]
     }
   };
   // shared with the TV (big moments when a match is decided)
