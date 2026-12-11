@@ -10,6 +10,7 @@ export const ROSTER: Profile[] = [
   { id: 'marques', name: 'MARQUÊS' },
   { id: 'lagrifa', name: 'LAGRIFA' },
   { id: 'marcelo', name: 'MARCELO' },
+  { id: 'drpaulo', name: 'DR.PAULO' },
   { id: 'fantasma', name: 'FANTASMA' },
 ];
 export const isProfile = (id: unknown): id is string => typeof id === 'string' && ROSTER.some((p) => p.id === id);

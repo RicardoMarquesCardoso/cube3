@@ -16,7 +16,8 @@ export function photoOf(id: string | null | undefined): string | undefined {
   if (!id) return undefined;
   if (id === 'lagrifa') return window.X3_LAGRIFA;
   if (id === 'marcelo') return window.X3_MARCELO;
-  return PHOTOS[id];
+  // profiles added later have no built-in photo: their profile photo is the Normal portrait of the trio
+  return PHOTOS[id] ?? woundSetOf(id)?.normal;
 }
 
 // ───────── synth ─────────

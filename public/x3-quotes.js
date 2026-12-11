@@ -131,6 +131,14 @@
       heal: ["Ah, então era assim que se fazia!"],
       win: ["O que é ‘Convoke’?", "Ain't no sunshine!", "No Woman No Cry.", "I Have a Dream."],
       lose: ["Não percebo!", "Kinda Racist.", "Tenho de estudar o deck..."]
+    },
+    "DR.PAULO": {
+      pick: ["O Doutor chegou. Quem está doente?"],
+      dmg: ["Isto vai ficar com cicatriz!", "Nada que um Ben-u-ron não resolva.", "Doeu-me a mim, imagina a ti."],
+      low: ["Pulsação fraca, mas ainda há esperança!", "Alguém chame um médico! Ah, sou eu."],
+      heal: ["Receitei-me a mim próprio!"],
+      win: ["Diagnóstico: estás lixado.", "Próximo paciente!", "Operação bem-sucedida. O paciente não resistiu."],
+      lose: ["Isto não vem nos livros de medicina.", "Vou passar um atestado de azar.", "Doutor sou eu, mas hoje precisava de um."]
     }
   };
   // shared with the TV (big moments when a match is decided)

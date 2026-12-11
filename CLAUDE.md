@@ -66,6 +66,23 @@ preview page can render it from sample states.
 6. Phone: everything tappable fits the screen without scroll; TV: the main element of each phase large and central, using the full height down to the COMMENTARY strip (the narrator bubble floats over it, glass, never reserves space).
 7. Time: deadlines are absolute server times; on the client always `net.now()`, never `Date.now()` for event time.
 
+## New player profile (new user)
+
+One command does the mechanical part; no need to re-read the codebase:
+
+```
+python3 scripts/add-profile.py --id <id> --name "<NAME>" --normal n.png --ferido f.png --muito-ferido m.png --quotes q.json
+```
+
+`--id` lowercase letters/digits (`drpaulo`); `--name` is the display name, upper case (`DR.PAULO`). `q.json` has `pick` (1 line)
+and `dmg`/`low`/`heal`/`win`/`lose` (1–3 lines), Portuguese, in the player's own voice. The script resizes the trio to 240×240 JPEG,
+aborts if the three are not aligned, writes `public/x3-avatars.js` and `public/x3-quotes.js`, and adds the roster entry before FANTASMA
+(`src/domain/profiles.ts`). Idempotent. The profile photo is the Normal portrait (`photoOf` falls back to it), so no `x3-<name>.js`.
+Then: `npm test && npm run typecheck && npm run build`, commit on a branch (include `docs/` and `supabase/functions/cube3-act/index.ts`),
+and tell the owner the **server needs a new version** (the roster is validated there; publish pinned to the branch commit before merging).
+A name recording (`name_<id>`) is separate and optional; until it exists add the id to `NO_NAME_YET` in `tests/narrator.test.ts`.
+Full checklist: project doc `cube3-regras-de-trabalho.md`, section "Novo user".
+
 ## Commands
 
 ```
