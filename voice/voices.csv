@@ -139,3 +139,33 @@ number,category,filename,text
 138,08 Match Results,match_draw_03_c,. I expected more from both of you.
 139,08 Match Results,match_draw_04,A draw. Nobody improved. Nobody declined.
 140,08 Match Results,match_draw_05,The match ends without a winner. A disappointing use of everyone's time.
+141,12 Player Names,name_drpaulo,Doctor Paulo.
+142,08 Match Results,clean_sweep_01,Two games. No resistance. The record will reflect that.
+143,08 Match Results,clean_sweep_02,A clean result. Instructive for everyone except the loser.
+144,06 Deckbuilding,first_deck_ready_01,Has finished building. The others are still deliberating. Predictable.
+145,06 Deckbuilding,first_deck_ready_02,Is ready. Whether the deck is any good is a separate question.
+146,07 Matches,first_blood_01_a,The first result of the evening.
+147,07 Matches,first_blood_01_b,"Is ahead. Briefly, perhaps."
+148,07 Matches,first_blood_02_a,Data at last.
+149,07 Matches,first_blood_02_b,Has made the first mark.
+150,08 Eliminations,first_elimination_01_a,The first subject has been removed.
+151,08 Eliminations,first_elimination_01_b,The others may relax. Slightly.
+152,08 Eliminations,first_elimination_02,Is the first to leave. Someone had to be.
+153,08 Match Results,win_streak_01,Has won three consecutively. A pattern is forming. I am watching it.
+154,08 Match Results,win_streak_02_a,Three in a row for
+155,08 Match Results,win_streak_02_b,. Consistency. How unusual.
+156,09 League Progress,leader_01,Leads. The margin is thinner than it appears.
+157,09 League Progress,leader_02,Currently ranks first. Currently.
+158,09 League Progress,leader_03,Leads the table. The table is not finished.
+159,10 Final,final_set_01_a,The final is set.
+160,10 Final,final_set_01_b,against
+161,10 Final,final_set_01_c,. The remainder were insufficient.
+162,10 Final,final_set_02_a,Two remain.
+163,10 Final,final_set_02_b,and
+164,10 Final,final_set_02_c,. Everyone else has been filtered out.
+165,06 Deckbuilding,deck_slow_01,Deckbuilding has exceeded twenty minutes. Indecision is also a result.
+166,06 Deckbuilding,deck_slow_02,Some of you are still building. The rest are still waiting. Both noted.
+167,09 League Progress,on_the_brink_01,One more defeat and the numbers will make the decision for me. I would prefer not to be needed.
+168,09 League Progress,on_the_brink_02_a,"Be advised,"
+169,09 League Progress,on_the_brink_02_b,. A loss in your next match ends your participation. Mathematically.
+170,09 League Progress,on_the_brink_03,The margin has narrowed to one match. Do try to win it.
