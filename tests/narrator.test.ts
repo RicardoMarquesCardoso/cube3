@@ -28,7 +28,7 @@ test('voice files: exactly the 141 recordings are installed, nothing else, all i
   assert.deepEqual(files, CLIPS.map((c) => c.id).sort(), 'no old recording left, none missing');
   assert.equal(CLIPS.filter((c) => c.set === 'original').length, 70);
   assert.equal(CLIPS.filter((c) => c.set === 'new').length, 20);
-  assert.equal(CLIPS.filter((c) => c.set === 'name').length, 10);
+  assert.equal(CLIPS.filter((c) => c.set === 'name').length, 11);
   assert.equal(CLIPS.filter((c) => c.set === 'more').length, 40);
   assert.deepEqual(readdirSync('public/voice').filter((f) => !f.endsWith('.mp3')), [], 'no other files in the voice folder');
 });
