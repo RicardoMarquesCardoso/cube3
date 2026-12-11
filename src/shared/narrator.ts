@@ -102,7 +102,7 @@ export const EVENT = Object.fromEntries(EVENTS.map((e) => [e.id, e])) as Record<
 /** Player id → name recording. By id, never by position. A player without one: the line plays alone. */
 export const NAME_CLIPS: Record<string, string> = {
   gui: 'name_gui', zeca: 'name_zeca', lomba: 'name_lomba', miguel: 'name_miguel', camelo: 'name_camelo',
-  afonso: 'name_afonso', marques: 'name_marques', lagrifa: 'name_lagrifa', marcelo: 'name_marcelo', fantasma: 'name_fantasma',
+  afonso: 'name_afonso', marques: 'name_marques', lagrifa: 'name_lagrifa', marcelo: 'name_marcelo', drpaulo: 'name_drpaulo', fantasma: 'name_fantasma',
 };
 /** Recordings installed but not tied to any moment. */
 export const UNASSIGNED: string[] = ['tournament_start', 'result_draw_01']; // owner 09/12: dropped from the opening; MATCH_DRAW replaces RESULT_DRAW

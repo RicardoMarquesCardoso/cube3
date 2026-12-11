@@ -1,4 +1,4 @@
-// The voice of THE CURATOR / THE CUBE: the 140 recordings installed in public/voice/<id>.mp3 (09/12).
+// The voice of THE CURATOR / THE CUBE: the 141 recordings installed in public/voice/<id>.mp3 (09/12).
 // 1–70: the owner's original recordings; 71–90: new event lines; 91–100: player names; 101–140: more lines. Generated from the
 // owner's audio.zip (folder = group, number = order in it); seconds measured with ffprobe; `text` = what each recording
 // says, from the owner's script (voice/voices.csv). Nothing else is played.
@@ -149,5 +149,7 @@ export const CLIPS: Clip[] = [
   { n: 138, id: 'match_draw_03_c', group: '08_Match_Results', set: 'more', s: 2.7, text: ". I expected more from both of you." },
   { n: 139, id: 'match_draw_04', group: '08_Match_Results', set: 'more', s: 4.1, text: "A draw. Nobody improved. Nobody declined." },
   { n: 140, id: 'match_draw_05', group: '08_Match_Results', set: 'more', s: 5.6, text: "The match ends without a winner. A disappointing use of everyone's time." },
+  // 141 (11/12): the name of a profile added after the first 100 (DR.PAULO). The next recordings follow voice/voices.csv.
+  { n: 141, id: 'name_drpaulo', group: '12_Player_Names', set: 'name', s: 1.4, text: "Doctor Paulo." },
 ];
 export const CLIP = Object.fromEntries(CLIPS.map((c) => [c.id, c])) as Record<string, Clip>;

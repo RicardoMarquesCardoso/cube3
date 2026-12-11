@@ -22,9 +22,9 @@ function watch(states: EventState[]): Cue[] {
   return out;
 }
 
-test('voice files: exactly the 140 recordings are installed, nothing else, all in the catalog', () => {
+test('voice files: exactly the 141 recordings are installed, nothing else, all in the catalog', () => {
   const files = readdirSync('public/voice').filter((f) => f.endsWith('.mp3')).map((f) => f.slice(0, -4)).sort();
-  assert.equal(files.length, 140);
+  assert.equal(files.length, 141);
   assert.deepEqual(files, CLIPS.map((c) => c.id).sort(), 'no old recording left, none missing');
   assert.equal(CLIPS.filter((c) => c.set === 'original').length, 70);
   assert.equal(CLIPS.filter((c) => c.set === 'new').length, 20);
@@ -57,10 +57,8 @@ test('voice catalog: every announcement plays only installed recordings; every r
     ko_eliminated_01: 'KO_ELIMINATED', champion_upset_01: 'CHAMPION_UPSET',
   };
   for (const [id, ev] of Object.entries(where)) assert.ok(EVENT[ev].variants.some((v) => v.includes(id)), `${id} → ${ev}`);
-  // every player of the roster has a name recording, by id — except profiles whose recording is still to be made
-  // (the narrator then plays the line alone); remove an id from this list when its recording is installed
-  const NO_NAME_YET = ['drpaulo'];
-  for (const p of ROSTER) assert.equal(NAME_CLIPS[p.id], NO_NAME_YET.includes(p.id) ? undefined : `name_${p.id}`);
+  // every player of the roster has a name recording, by id
+  for (const p of ROSTER) assert.equal(NAME_CLIPS[p.id], `name_${p.id}`);
 });
 
 test('voice: a whole 8-player event announces each moment once, in order', async () => {
