@@ -2,7 +2,7 @@
 export interface DraftConfig { packs: number; cardsPerPack: number; secondsPerCard: number }
 export interface Pos { pack: number; pick: number }
 
-export const DEFAULT_DRAFT: DraftConfig = { packs: 3, cardsPerPack: 15, secondsPerCard: 10 };
+export const DEFAULT_DRAFT: DraftConfig = { packs: 3, cardsPerPack: 15, secondsPerCard: 15 };
 
 export const cardsLeft = (p: Pos, c = DEFAULT_DRAFT) => c.cardsPerPack - p.pick + 1;
 export const pickDurationMs = (p: Pos, c = DEFAULT_DRAFT) => cardsLeft(p, c) * c.secondsPerCard * 1000;
