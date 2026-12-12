@@ -9,7 +9,7 @@ import { groupTables, GROUP_NAMES } from '../domain/groups';
 import { advanceOdds, oddsLabel, LiveLife } from '../domain/odds';
 import { KoMatch } from '../domain/knockout';
 import { FORMATS, CUBES, describeFormat, formatName, cutSize, cutFor, formatGuide, tiebreakShort, MIN_PLAYERS, MAX_PLAYERS, CARDS_PER_PLAYER, FormatId } from '../domain/event';
-import { rankRows, totalRounds, koLabel, rolling, playable, boardMatches, nextMatchOf, aheadMatch } from '../shared/engine';
+import { rankRows, totalRounds, koLabel, rolling, canStart, boardMatches, nextMatchOf, aheadMatch } from '../shared/engine';
 import { roundName } from '../domain/bracket';
 import type { SwissStanding } from '../domain/swiss';
 import { HeroCube, photoOf } from './Fx';
@@ -475,9 +475,11 @@ export function League(c: Ctx) {
   const [help, setHelp] = useState(false);
   const f = s.format ?? 'champions', swiss = L.kind === 'swiss', total = totalRounds(L);
   // rolling leagues (Champions League, Groups): my next match as soon as it exists, even while my opponent still plays
-  const mine = roll ? (me ? nextMatchOf(L, me) ?? cur.find((m) => m.a === me || m.b === me) : undefined) : cur.find((m) => m.a === me || m.b === me);
+  // (a match I am playing comes first: playing ahead leaves an earlier match of mine still waiting)
+  const playingMine = roll && me ? L.matches.find((x) => (x.a === me || x.b === me) && (x.status === 'in_progress' || x.status === 'awaiting_confirmation')) : undefined;
+  const mine = roll ? (me ? playingMine ?? nextMatchOf(L, me) ?? cur.find((m) => m.a === me || m.b === me) : undefined) : cur.find((m) => m.a === me || m.b === me);
   const busyWith = (p: string) => L.matches.find((x) => (x.a === p || x.b === p) && (x.status === 'in_progress' || x.status === 'awaiting_confirmation')) ?? L.matches.find((x) => (x.a === p || x.b === p) && x.status !== 'completed' && mine && x.round < mine.round);
-  const waitFor = roll && mine && mine.status === 'ready' && !playable(L, mine) ? [mine.a, mine.b].filter((p) => p !== me && busyWith(p)) : [];
+  const waitFor = roll && mine && mine.status === 'ready' && !canStart(L, mine) ? [mine.a, mine.b].filter((p) => p !== me && busyWith(p)) : [];
   const wait = waitFor.length ? `WAITING FOR ${waitFor.map((p) => { const x = busyWith(p)!; return `${nameOf(p)}${x.status !== 'ready' ? ` (T${x.table})` : ''}`; }).join(' · ')}` : undefined;
   const ahead = roll && me ? aheadMatch(L, me) : null;
   const isOp = !!me && s.host === me;
