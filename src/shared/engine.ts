@@ -78,20 +78,21 @@ export function playingNow(L: LeagueState): Set<string> {
  * Also "play ahead" (owner 12/12): a later match whose two players are free and whose earlier matches are all stuck
  * waiting for opponents who are still playing — so nobody sits idle while others finish.
  */
-export function canStart(L: LeagueState, m: Match): boolean {
+export function canStart(L: LeagueState, m: Match, away: readonly string[] = []): boolean {
   if (m.status !== 'ready') return false;
   if (!rolling(L)) return playable(L, m);
   const busy = playingNow(L);
+  for (const p of away) busy.add(p); // away players can't start a match, and count as "busy" for the players waiting on them
   if (busy.has(m.a) || busy.has(m.b)) return false;
   if (playable(L, m)) return true;
   return [m.a, m.b].every((p) => L.matches.every((x) => x.round >= m.round || x.status === 'completed' || (x.a !== p && x.b !== p) || busy.has(x.a === p ? x.b : x.a)));
 }
 /** Rolling leagues: a match I could play right now while my next scheduled one waits for its opponent (lowest round first), or null. */
-export function aheadMatch(L: LeagueState, p: string): Match | null {
-  if (!rolling(L) || playingNow(L).has(p)) return null;
+export function aheadMatch(L: LeagueState, p: string, away: readonly string[] = []): Match | null {
+  if (!rolling(L) || playingNow(L).has(p) || away.includes(p)) return null;
   const next = nextMatchOf(L, p);
-  if (!next || next.status !== 'ready' || canStart(L, next)) return null;
-  return L.matches.filter((m) => (m.a === p || m.b === p) && canStart(L, m)).sort((a, b) => a.round - b.round)[0] ?? null;
+  if (!next || next.status !== 'ready' || canStart(L, next, away)) return null;
+  return L.matches.filter((m) => (m.a === p || m.b === p) && canStart(L, m, away)).sort((a, b) => a.round - b.round)[0] ?? null;
 }
 /** The matches on the tables now: started and not confirmed, or ready to start. Swiss: the round's matches. */
 export function activeMatches(L: LeagueState): Match[] {
@@ -136,6 +137,7 @@ export interface EventState {
   /** TV centrals linked by the operator (codes shown on the TV); read-only screens */ centrals?: string[]; league: LeagueState | null; ko: KoState | null; champion: string | null;
   log: string[]; fx: Fx[]; fxSeq: number; announce: Announce | null;
   /** Marked by the operator: only official editions count for profiles, history and achievements. */ official?: boolean;
+  /** Players who stepped away (dinner, phone call): the league treats them as unavailable, like players on a table. */ away?: string[];
 }
 /** Never sent to clients: device-token hashes and sealed ballots. */
 export interface Secret { tokens: Record<string, string | null>; ballots: Record<string, Record<string, string>> }
@@ -155,12 +157,13 @@ export type Action =
   | { type: 'hostSkipDraft'; scope: 'pick' | 'pack' | 'draft' } | { type: 'hostAddBot' }
   | { type: 'deckReady'; ready: boolean } | { type: 'hostStartPlay' }
   | { type: 'hostLinkCentral'; code: string } | { type: 'hostUnlinkCentral'; code: string }
-  | { type: 'hostSetOfficial'; official: boolean };
+  | { type: 'hostSetOfficial'; official: boolean }
+  | { type: 'setAway'; player: string; away: boolean };
 
 export const ACTION_TYPES = [
   'join', 'leave', 'tick', 'whoami', 'startVote', 'castVote', 'toFormatVote', 'toSeating', 'beginDraft', 'confirmPick', 'retract',
   'matchStart', 'matchReport', 'matchConfirm', 'matchDispute', 'nextRound', 'gameEnd', 'gameUndo',
-  'hostKick', 'hostRelease', 'hostTransfer', 'hostForceConfirm', 'hostSetMatch', 'hostSetKo', 'hostCancel', 'hostSkipDraft', 'hostAddBot', 'deckReady', 'hostStartPlay', 'hostLinkCentral', 'hostUnlinkCentral', 'hostSetOfficial',
+  'hostKick', 'hostRelease', 'hostTransfer', 'hostForceConfirm', 'hostSetMatch', 'hostSetKo', 'hostCancel', 'hostSkipDraft', 'hostAddBot', 'deckReady', 'hostStartPlay', 'hostLinkCentral', 'hostUnlinkCentral', 'hostSetOfficial', 'setAway',
 ] as const;
 
 export interface Ctx { now: number; rng: () => number; actor: string | null; life?: GameLife | null }
@@ -834,7 +837,7 @@ export function apply(state: EventState, secret: Secret, action: Action, ctx: Ct
         if (m.status !== 'ready') refuse('MATCH_NOT_READY');
         let table: number | undefined;
         if (!('key' in m) && s.league && rolling(s.league)) {
-          if (!canStart(s.league, m as Match)) refuse('PLAYERS_BUSY');
+          if (!canStart(s.league, m as Match, s.away)) refuse('PLAYERS_BUSY');
           table = freeTable(s.league, m as Match); ref.label = `T${table}`;
         }
         saveMatch(s, ref, { ...m, ...(table ? { table } : {}), status: 'in_progress', startedAt: ctx.now, games: [], gameStartedAt: ctx.now, conf: {} } as AnyMatch, ctx, tel,
@@ -1085,6 +1088,17 @@ export function apply(state: EventState, secret: Secret, action: Action, ctx: Ct
         s.official = action.official;
         tel.push({ type: 'official_set', data: { official: action.official } });
         log(s, action.official ? 'EDITION MARKED OFFICIAL // IT WILL BE REMEMBERED' : 'OFFICIAL MARK REMOVED // OFF THE RECORD');
+        break;
+      }
+      case 'setAway': {
+        const p = need(); phase('league', 'ko');
+        if (typeof action.away !== 'boolean' || typeof action.player !== 'string' || !s.players.includes(action.player)) refuse('BAD_REQUEST');
+        if (action.player !== p && p !== s.host) refuse('OPERATOR_ONLY');
+        const cur = s.away ?? [];
+        if (cur.includes(action.player) === action.away) break;
+        s.away = action.away ? [...cur, action.player] : cur.filter((x) => x !== action.player);
+        tel.push({ type: 'player_away', actor: p, data: { player: action.player, away: action.away } });
+        log(s, `${nameOf(action.player)} — ${action.away ? 'AWAY FROM THE TABLES' : 'BACK AT THE TABLES'}`);
         break;
       }
       case 'hostCancel': {

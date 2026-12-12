@@ -25,7 +25,7 @@ export function OperatorPanel({ s, me, act, busy, onClose }: { s: EventState; me
   const others = s.players.filter((p) => p !== me);
   const humans = others.filter((p) => !/^bot\d$/.test(p));
   const [pick, setPick] = useState<string | null>(null);
-  const L = s.league, cur = L ? L.matches.filter((m) => m.round <= L.round + 1 || m.status !== 'ready' || canStart(L, m)).slice().reverse() : [];
+  const L = s.league, cur = L ? L.matches.filter((m) => m.round <= L.round + 1 || m.status !== 'ready' || canStart(L, m, s.away)).slice().reverse() : [];
   return (
     <div className="overlay" style={{ cursor: 'default', placeContent: 'stretch', justifyItems: 'stretch', overflowY: 'auto', textAlign: 'left', gap: 14, padding: 18 }} role="dialog" aria-label="Operator controls">
       <div className="row"><b className="acc" style={{ letterSpacing: '.14em' }}>OPERATOR CONSOLE // {s.code}</b><button className="btn ghost sm" onClick={onClose}>Close</button></div>
@@ -38,6 +38,17 @@ export function OperatorPanel({ s, me, act, busy, onClose }: { s: EventState; me
           <span className="mono label">OFFICIAL EDITION {'·'} <b className={s.official ? 'acc' : ''}>{s.official ? 'YES' : 'NO'}</b></span>
           <Row><Sm disabled={busy} onClick={() => act({ type: 'hostSetOfficial', official: !s.official })}>{s.official ? 'Remove official mark' : 'Mark as official'}</Sm></Row>
           <span className="mono note">Only official editions count for profiles and history. Leave test protocols unmarked. Can be changed after the champion is known.</span>
+        </div>
+      )}
+
+      {(s.phase === 'league' || s.phase === 'ko') && (
+        <div className="panel col" style={{ gap: 8 }}>
+          <span className="mono label">AWAY FROM THE TABLES</span>
+          <Row>{s.players.filter((p) => !/^bot\d$/.test(p)).map((p) => {
+            const away = !!s.away?.includes(p);
+            return <Sm key={p} disabled={busy} onClick={() => act({ type: 'setAway', player: p, away: !away })}>{away ? `${nameOf(p)} · AWAY ✓` : nameOf(p)}</Sm>;
+          })}</Row>
+          <span className="mono note">An away player is skipped when pairing: others are not kept waiting for him. Tap again when he is back.</span>
         </div>
       )}
 

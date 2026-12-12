@@ -1017,3 +1017,36 @@ test('play ahead: free players whose next matches wait for busy opponents get a 
   const lr = await sim.life(m.a, m.id, 1, [{ side: 1, d: -3 }]);
   assert.ok(lr.ok, 'life taps work in a match of a later round: ' + (!lr.ok && lr.error));
 });
+
+test('away: a player who stepped away does not hold the others up; he can mark himself, the host can mark anyone', async () => {
+  const sim = new Sim(); const ps = await lobby(sim, 6);
+  await sim.must(ps[0], { type: 'startVote' });
+  await votes(sim, ps, () => 'MODERN');
+  await sim.must(ps[0], { type: 'toFormatVote' });
+  await chooseFormat(sim, 'champions');
+  await sim.must(ps[0], { type: 'toSeating' });
+  await sim.must(ps[0], { type: 'beginDraft' });
+  await draft(sim, ps);
+  let s = await sim.state();
+  const r1 = s.league!.matches.filter((m) => m.round === 1);
+  const away = r1[0].a, other = r1[0].b;
+  // only the player himself or the host may mark him
+  const stranger = ps.find((p) => p !== away && p !== s.host)!;
+  let r = await sim.act(stranger, { type: 'setAway', player: away, away: true }); assert.equal(!r.ok && r.error, 'OPERATOR_ONLY');
+  s = await sim.must(away, { type: 'setAway', player: away, away: true });
+  assert.deepEqual(s.away, [away]);
+  r = await sim.act(away, { type: 'matchStart', id: r1[0].id }); assert.equal(!r.ok && r.error, 'PLAYERS_BUSY', 'an away player cannot start');
+  // everyone else plays round 1; the away player's opponent is left free but blocked: with no away rule he'd get no ahead match
+  for (const m of r1.slice(1)) await sim.must(m.a, { type: 'matchStart', id: m.id });
+  for (const m of r1.slice(1)) { await sim.must(m.a, { type: 'matchReport', id: m.id, a: 2, b: 0 }); await sim.must(m.b, { type: 'matchConfirm', id: m.id }); }
+  s = await sim.state();
+  assert.equal(aheadMatch(s.league!, away, s.away), null, 'an away player gets no suggestion');
+  const sug = aheadMatch(s.league!, other, s.away);
+  assert.ok(sug, 'the away player\'s opponent is not left waiting: he gets a match to play');
+  assert.ok(sug!.a !== away && sug!.b !== away, 'never a match against the away player');
+  assert.ok(!aheadMatch(s.league!, other), 'without the away mark he would be told to wait (the dinner case)');
+  s = await sim.must(s.host, { type: 'setAway', player: away, away: false });
+  assert.deepEqual(s.away, []);
+  s = await sim.must(away, { type: 'matchStart', id: r1[0].id });
+  assert.equal(s.league!.matches.find((m) => m.id === r1[0].id)!.status, 'in_progress');
+});

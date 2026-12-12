@@ -479,9 +479,10 @@ export function League(c: Ctx) {
   const playingMine = roll && me ? L.matches.find((x) => (x.a === me || x.b === me) && (x.status === 'in_progress' || x.status === 'awaiting_confirmation')) : undefined;
   const mine = roll ? (me ? playingMine ?? nextMatchOf(L, me) ?? cur.find((m) => m.a === me || m.b === me) : undefined) : cur.find((m) => m.a === me || m.b === me);
   const busyWith = (p: string) => L.matches.find((x) => (x.a === p || x.b === p) && (x.status === 'in_progress' || x.status === 'awaiting_confirmation')) ?? L.matches.find((x) => (x.a === p || x.b === p) && x.status !== 'completed' && mine && x.round < mine.round);
-  const waitFor = roll && mine && mine.status === 'ready' && !canStart(L, mine) ? [mine.a, mine.b].filter((p) => p !== me && busyWith(p)) : [];
-  const wait = waitFor.length ? `WAITING FOR ${waitFor.map((p) => { const x = busyWith(p)!; return `${nameOf(p)}${x.status !== 'ready' ? ` (T${x.table})` : ''}`; }).join(' · ')}` : undefined;
-  const ahead = roll && me ? aheadMatch(L, me) : null;
+  const waitFor = roll && mine && mine.status === 'ready' && !canStart(L, mine, s.away) ? [mine.a, mine.b].filter((p) => p !== me && (s.away?.includes(p) || busyWith(p))) : [];
+  const iAmAway = !!me && !!s.away?.includes(me);
+  const wait = iAmAway && mine?.status === 'ready' ? 'YOU ARE MARKED AWAY' : waitFor.length ? `WAITING FOR ${waitFor.map((p) => { const x = busyWith(p); return s.away?.includes(p) ? `${nameOf(p)} (AWAY)` : `${nameOf(p)}${x && x.status !== 'ready' ? ` (T${x.table})` : ''}`; }).join(' · ')}` : undefined;
+  const ahead = roll && me ? aheadMatch(L, me, s.away) : null;
   const isOp = !!me && s.host === me;
   const others = cur.filter((m) => m !== mine && m !== ahead);
   const sit = sittingOut(L.schedule[L.round]), groups = L.kind === 'groups';
@@ -507,6 +508,9 @@ export function League(c: Ctx) {
         </div>
       )}
       {mine && <MatchCard m={mine} {...c} wait={wait} />}
+      {roll && me && s.players.includes(me) && (
+        <button className="btn ghost sm" disabled={busy} onClick={() => act({ type: 'setAway', player: me, away: !iAmAway })}>{iAmAway ? "I'M BACK" : "I'M AWAY (DON'T WAIT FOR ME)"}</button>
+      )}
       {ahead && me && (
         <div className="panel hot col" style={{ gap: 8, padding: 14 }}>
           <div className="mono row" style={{ fontSize: 10, color: 'var(--mute)', letterSpacing: '.14em' }}>
