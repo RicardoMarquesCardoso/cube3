@@ -161,7 +161,16 @@
     { a: "MARQUES", line: "Ativei os logs. Nada de batota, Zeca.", b: "ZECA", reply: "Logs? I am the logs." },
     { a: "LOMBA", line: "Zeca, o pai está a ver as tuas mãos.", b: "ZECA", reply: "Then the father shall watch me win." },
     { a: "DR.PAULO", line: "Gui, chegaste atrasado à consulta.", b: "GUI", reply: "Desde que chegue a tempo de te foder." },
-    { a: "MIGUEL", line: "Chat, it's anime boy.", b: "AFONSO", reply: "Watch closely, chat. My final form." }
+    { a: "MIGUEL", line: "Chat, it's anime boy.", b: "AFONSO", reply: "Watch closely, chat. My final form." },
+    { a: "GUI", line: "Zeca, mãos em cima da mesa.", b: "ZECA", reply: "My hands are wherever I want them." },
+    { a: "LOMBA", line: "Robalo? Para o pai és peixinho.", b: "MIGUEL", reply: "Peixinho? Bro, I'm the whole ocean." },
+    { a: "MARQUES", line: "Doutor, se eu crashar, reinicia-me.", b: "DR.PAULO", reply: "Já vi pacientes com melhor código." },
+    { a: "AFONSO", line: "Your god is just a big squid.", b: "LAGRIFA", reply: "Diz isso ao Emrakul. Ele ouve." },
+    { a: "MARCELO", line: "Pai, posso jogar em casa?", b: "LOMBA", reply: "Não. E come a sopa." },
+    { a: "DR.PAULO", line: "Camelo, o que te dói hoje?", b: "CAMELO", reply: "Um camelo não sente dor. Só desilusão." },
+    { a: "DR.PAULO", line: "Zeca, abre a boca e diz ‘batota’.", b: "ZECA", reply: "Batota é uma palavra forte, doutor." },
+    { a: "MARCELO", line: "Chegaste a horas? Isso é que é novidade.", b: "GUI", reply: "Cheguei. E vou-me embora com a vitória." },
+    { a: "MIGUEL", line: "Marquês, the app is lagging.", b: "MARQUES", reply: "A app está ótima. O problema és tu." }
   ];
   const PICK_MS = 5000, HIT_HOLD_MS = 6000, TYPE_CPS = 40, BIG_HIT = 3;
   const COUNTER_KINDS = ["dmg", "low", "heal", "win", "lose"];
