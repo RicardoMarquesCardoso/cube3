@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Sim, seeded } from './helpers';
 import { ROSTER } from '../src/domain/profiles';
-import { advance, hasDue, EventState, koAll, rankRows, seededRng, TRANSFER_MS } from '../src/shared/engine';
+import { advance, hasDue, EventState, koAll, rankRows, seededRng, TRANSFER_MS, aheadMatch, canStart, playable, playingNow } from '../src/shared/engine';
 import { totalPicks } from '../src/domain/draft';
 import { standings } from '../src/domain/league';
 
@@ -979,4 +979,38 @@ test('rolling rounds (Champions League, Groups): a match starts when both player
   for (const m of left) { await sim.must(m.a, { type: 'matchReport', id: m.id, a: 1, b: 1 }); s = await sim.must(m.b, { type: 'matchConfirm', id: m.id }); }
   assert.equal(s.league!.round, 1, 'the last round-1 result closes round 1');
   assert.ok(s.log.some((l) => /^ROUND 1\/5 CLOSED/.test(l)), s.log.join(' | '));
+});
+
+test('play ahead: free players whose next matches wait for busy opponents get a match to play meanwhile', async () => {
+  const sim = new Sim(); const ps = await lobby(sim, 6);
+  await sim.must(ps[0], { type: 'startVote' });
+  await votes(sim, ps, () => 'MODERN');
+  await sim.must(ps[0], { type: 'toFormatVote' });
+  await chooseFormat(sim, 'champions');
+  await sim.must(ps[0], { type: 'toSeating' });
+  await sim.must(ps[0], { type: 'beginDraft' });
+  await draft(sim, ps);
+  let s = await sim.state();
+  const r1 = s.league!.matches.filter((m) => m.round === 1);
+  for (const m of r1) assert.equal(aheadMatch(s.league!, m.a), null, 'nobody is idle before the first match starts');
+  for (const m of r1) await sim.must(m.a, { type: 'matchStart', id: m.id });
+  const finish = async (m: { id: string; a: string; b: string }) => { await sim.must(m.a, { type: 'matchReport', id: m.id, a: 2, b: 0 }); s = await sim.must(m.b, { type: 'matchConfirm', id: m.id }); };
+  await finish(r1[0]); await finish(r1[1]);
+  // table 3 is still playing; play every match that is playable in calendar order, then see who is left idle
+  for (let guard = 0; guard < 6; guard++) {
+    const L = s.league!, run = L.matches.find((m) => m.status === 'ready' && canStart(L, m) && playable(L, m));
+    if (!run) break;
+    s = await sim.must(run.a, { type: 'matchStart', id: run.id });
+    await finish(run);
+  }
+  const L = s.league!, busy = playingNow(L);
+  const idle = ps.filter((p) => !busy.has(p));
+  const sug = idle.map((p) => aheadMatch(L, p)).filter(Boolean);
+  for (const m of sug) { assert.ok(canStart(L, m!)); assert.ok(!busy.has(m!.a) && !busy.has(m!.b)); }
+  assert.ok(sug.length > 0, 'idle players get a suggestion: ' + idle.join(','));
+  const m = sug[0]!;
+  assert.ok(!playable(L, m), 'it is ahead of the calendar order');
+  s = await sim.must(m.a, { type: 'matchStart', id: m.id });
+  assert.equal(s.league!.matches.find((x) => x.id === m.id)!.status, 'in_progress');
+  assert.equal(aheadMatch(s.league!, m.a), null, 'once playing, no more suggestions');
 });

@@ -9,7 +9,7 @@ import { groupTables, GROUP_NAMES } from '../domain/groups';
 import { advanceOdds, oddsLabel, LiveLife } from '../domain/odds';
 import { KoMatch } from '../domain/knockout';
 import { FORMATS, CUBES, describeFormat, formatName, cutSize, cutFor, formatGuide, tiebreakShort, MIN_PLAYERS, MAX_PLAYERS, CARDS_PER_PLAYER, FormatId } from '../domain/event';
-import { rankRows, totalRounds, koLabel, rolling, playable, boardMatches, nextMatchOf } from '../shared/engine';
+import { rankRows, totalRounds, koLabel, rolling, playable, boardMatches, nextMatchOf, aheadMatch } from '../shared/engine';
 import { roundName } from '../domain/bracket';
 import type { SwissStanding } from '../domain/swiss';
 import { HeroCube, photoOf } from './Fx';
@@ -476,11 +476,12 @@ export function League(c: Ctx) {
   const f = s.format ?? 'champions', swiss = L.kind === 'swiss', total = totalRounds(L);
   // rolling leagues (Champions League, Groups): my next match as soon as it exists, even while my opponent still plays
   const mine = roll ? (me ? nextMatchOf(L, me) ?? cur.find((m) => m.a === me || m.b === me) : undefined) : cur.find((m) => m.a === me || m.b === me);
-  const busyWith = (p: string) => L.matches.find((x) => (x.a === p || x.b === p) && x.status !== 'completed' && mine && x.round < mine.round);
+  const busyWith = (p: string) => L.matches.find((x) => (x.a === p || x.b === p) && (x.status === 'in_progress' || x.status === 'awaiting_confirmation')) ?? L.matches.find((x) => (x.a === p || x.b === p) && x.status !== 'completed' && mine && x.round < mine.round);
   const waitFor = roll && mine && mine.status === 'ready' && !playable(L, mine) ? [mine.a, mine.b].filter((p) => p !== me && busyWith(p)) : [];
   const wait = waitFor.length ? `WAITING FOR ${waitFor.map((p) => { const x = busyWith(p)!; return `${nameOf(p)}${x.status !== 'ready' ? ` (T${x.table})` : ''}`; }).join(' · ')}` : undefined;
+  const ahead = roll && me ? aheadMatch(L, me) : null;
   const isOp = !!me && s.host === me;
-  const others = cur.filter((m) => m !== mine);
+  const others = cur.filter((m) => m !== mine && m !== ahead);
   const sit = sittingOut(L.schedule[L.round]), groups = L.kind === 'groups';
   const cut = cutFor(f, s.players.length);
   const done = cur.length > 0 && cur.every((m) => m.status === 'completed');
@@ -504,6 +505,15 @@ export function League(c: Ctx) {
         </div>
       )}
       {mine && <MatchCard m={mine} {...c} wait={wait} />}
+      {ahead && me && (
+        <div className="panel hot col" style={{ gap: 8, padding: 14 }}>
+          <div className="mono row" style={{ fontSize: 10, color: 'var(--mute)', letterSpacing: '.14em' }}>
+            <span>FREE NOW // PLAY AHEAD</span><span className="acc">ROUND {ahead.round}</span>
+          </div>
+          <div className="mono" style={{ fontSize: 12, letterSpacing: '.08em' }}>{nameOf(ahead.a === me ? ahead.b : ahead.a)} IS FREE TOO. DON'T WAIT: PLAY THIS ONE NOW.</div>
+          <button className="btn solid" disabled={busy} onClick={() => { act({ type: 'matchStart', id: ahead.id }); c.openCounter(ahead.id); }}>Start match vs {nameOf(ahead.a === me ? ahead.b : ahead.a)}</button>
+        </div>
+      )}
       <div className="col" style={{ gap: 6 }}>
         {others.map((m) => {
           const op = isOp && m.status !== 'completed';
