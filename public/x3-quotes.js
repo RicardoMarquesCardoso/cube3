@@ -74,7 +74,7 @@
       low: CAMEL_FACTS,
       heal: ["Mmm, sabe a galinha!"],
       win: CAMEL_FACTS,
-      lose: ["Nunca sai terrenos!", "Cinco feitiços de 4 e dois terrenos. Clássico.", "Um camelo aguenta semanas sem água. Isto não."]
+      lose: ["Nunca sai terrenos!", "Cinco feitiços de 4 e dois terrenos. Clássico.", "Um camelo aguenta semanas sem água. Isto não.", "Tu mandas jarda po cubo"]
     },
     ZECA: {
       pick: ["The rrrivers will rrrun rrred"],
@@ -103,7 +103,7 @@
     AFONSO: {
       pick: ["Let him cook."],
       dmg: ["Bro, chill.", "Emotional damage!", "Ouch. Noted."],
-      low: ["It's over… or is it?"],
+      low: ["Cautela..."],
       heal: ["Never in doubt."],
       win: ["I had to do it to em", "Too easy.", "Built different.", "DOMAIN EXPANSION!"],
       lose: ["It is what it is.", "Pain.", "We go again.", "I was not familiar with your game."]
