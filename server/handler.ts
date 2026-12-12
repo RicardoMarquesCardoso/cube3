@@ -1,5 +1,5 @@
 // Server side of CUBE³: authoritative, platform-neutral (runs in Deno on Supabase and in Node tests).
-import { apply, createEvent, isActivePhase, Action, ACTION_TYPES, EventState, Secret, Tel, STALE_MS, GameLife, koMatch } from '../src/shared/engine';
+import { apply, createEvent, isActivePhase, Action, ACTION_TYPES, EventState, Secret, Tel, STALE_MS, GameLife, koMatch, rolling } from '../src/shared/engine';
 import { LifeRow, LifeOp, applyLifeOps, freshLife } from '../src/domain/life';
 import { gameNo, Playable } from '../src/domain/play';
 import { isProfile } from '../src/domain/profiles';
@@ -126,10 +126,10 @@ export async function handle(raw: unknown, store: Store, env: Env): Promise<Resp
 }
 
 const MATCH_ID = /^(r\d{1,2}t\d{1,2}|sf1|sf2|final|gf2|po\d{1,2}_\d{1,2}|[ewl]\d_\d{1,2})$/;
-/** the running match with this id (current league round or knockout), or null */
+/** the running match with this id (any round in rolling leagues, the current round in Swiss; or a knockout match), or null */
 function findLive(s: EventState, id: string): Playable | null {
   let m: (Playable & { round?: number }) | null | undefined = null;
-  if (s.phase === 'league' && s.league) { const x = s.league.matches.find((y) => y.id === id); m = x && x.round === s.league.round + 1 ? x : null; }
+  if (s.phase === 'league' && s.league) { const x = s.league.matches.find((y) => y.id === id); m = x && (rolling(s.league) || x.round === s.league.round + 1) ? x : null; }
   else if (s.phase === 'ko' && s.ko) m = koMatch(s.ko, id);
   return m && m.status === 'in_progress' ? (m as never) : null;
 }

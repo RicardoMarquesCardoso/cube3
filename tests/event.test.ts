@@ -1013,4 +1013,7 @@ test('play ahead: free players whose next matches wait for busy opponents get a 
   s = await sim.must(m.a, { type: 'matchStart', id: m.id });
   assert.equal(s.league!.matches.find((x) => x.id === m.id)!.status, 'in_progress');
   assert.equal(aheadMatch(s.league!, m.a), null, 'once playing, no more suggestions');
+  assert.ok(m.round > s.league!.round + 1, 'a later round than the first unfinished one');
+  const lr = await sim.life(m.a, m.id, 1, [{ side: 1, d: -3 }]);
+  assert.ok(lr.ok, 'life taps work in a match of a later round: ' + (!lr.ok && lr.error));
 });
