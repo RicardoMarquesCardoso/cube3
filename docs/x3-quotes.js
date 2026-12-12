@@ -61,6 +61,7 @@
   ];
   const Q = {
     GUI: {
+      start: ["Cheguei atrasado, mas a tempo de te foder.", "Vamos despachar isto, tenho um combo para pintar.", "Hoje não há misericórdia. Nem paciência."],
       pick: ["Desculpem o atraso!"],
       dmg: ["Ei! Olha aí", "Dass...", "Já tinhas passado!", "MAS QUAL É A NECESSIDADE?!", "MAS EU FIZ ALGUMA COISA?!"],
       low: ["Tem calma que ainda te fodo."],
@@ -69,6 +70,7 @@
       lose: ["Fodasse!", "Toda a gente sabe baralhar menos eu.", "Por isso é que eu so curto draftar"]
     },
     CAMELO: {
+      start: ["Ratatatata… ah não, isso é o Miguel.", "Um camelo aguenta mais do que tu. Vamos ver.", "Que comecem os terrenos que não vão sair."],
       pick: ["O Miguel é que diz Ratatatata!"],
       dmg: CAMEL_FACTS,
       low: CAMEL_FACTS,
@@ -77,6 +79,7 @@
       lose: ["Nunca sai terrenos!", "Cinco feitiços de 4 e dois terrenos. Clássico.", "Um camelo aguenta semanas sem água. Isto não.", "Tu mandas jarda po cubo"]
     },
     ZECA: {
+      start: ["The rrrivers will rrrun rrred. Começando por ti.", "Baralha à minha frente, se fazes favor.", "Kneel now. It saves time."],
       pick: ["The rrrivers will rrrun rrred"],
       dmg: ["Tinhas mana para isso?", "Tens terrenos?", "Deixa ver essa carta.", "The ring… it burns!"],
       low: ["Tá bem! Sou eu a jogar?"],
@@ -85,6 +88,7 @@
       lose: ["Pah se for para isto não jogo mais", "Sempre a baralhar o caralho do deck.", "Depois sou eu o batoteiro"]
     },
     LOMBA: {
+      start: ["Senta-te direito, que o pai vai jogar.", "Joga com cuidado, que o pai está a ver.", "Vou ali e já venho. Tu é que já não voltas."],
       pick: ["Fazer esse, já venho!"],
       dmg: ["Vou ali buscar vida e já venho.", "Ó pá, assim não dá!"],
       low: ["Alguém que faça um risco..."],
@@ -93,6 +97,7 @@
       lose: ["Decisão minha! Não há cá choros!", "Vou ali chorar e já venho.", "A próxima é minha."]
     },
     MIGUEL: {
+      start: ["Chat, we're live. Somebody's getting farmed.", "Robalo has entered the chat.", "GL HF. Mostly HF for me."],
       pick: ["Chama-me Robalo, é mais gamer!"],
       dmg: ["Come on Cuh!", "Tens a certeza?", "Ok. Passa!", "BRO, I'M GETTING FARMED!"],
       low: ["Meat is not on the menu."],
@@ -101,6 +106,7 @@
       lose: ["That's some cheeeeese!", "Come on bruh, I was lagging.", "Vou para o Porto."]
     },
     AFONSO: {
+      start: ["This is my training arc. You're the side character.", "Prepare yourself. I won't hold back.", "Let him cook. You just watch."],
       pick: ["Let him cook."],
       dmg: ["Bro, chill.", "Emotional damage!", "Ouch. Noted."],
       low: ["Cautela..."],
@@ -109,6 +115,7 @@
       lose: ["It is what it is.", "Pain.", "We go again.", "I was not familiar with your game."]
     },
     MARQUES: {
+      start: ["Deploy em produção. Sem testes.", "Fui eu que fiz a app. Sei onde estão os bugs.", "A iniciar o teste. Tu és o caso de erro."],
       pick: ["Não arrumo que já fiz a app"],
       dmg: ["*Sorriso Nervoso*", "Isso não está nos testes!", "Vou abrir um bug.", "Isso passou na revisão?"],
       low: ["Empate?"],
@@ -117,6 +124,7 @@
       lose: ["Que piroco!", "Bug na app, de certeza.", "Vou rever o código.", "It works in theory."]
     },
     LAGRIFA: {
+      start: ["Que comece o ritual.", "Conta os teus turnos. O Emrakul já os contou.", "Quinze terrenos no deck. Hoje saem. Talvez."],
       pick: ["Emrraaakul!"],
       dmg: ["Annihilator 6, isso é que era!", "Só tenho 3 terrenos, calma!", "Quando o Emrakul chegar falamos."],
       low: ["Falta um turno para o Emrakul!"],
@@ -125,6 +133,7 @@
       lose: ["Que piroco de draws", "Nem um terreno para o Emrakul.", "Quinze terrenos e nenhum veio."]
     },
     MARCELO: {
+      start: ["Não preferiam ficar em casa? Pronto, vamos lá.", "Vamos a isto, mas sem pressa.", "Que comece o concerto."],
       pick: ["Não preferiam fazer em casa?"],
       dmg: ["Isso pode-se fazer?", "Já acabou Jéssica?", "Espera, posso responder a isso?"],
       low: ["Alguém me explica o que está a acontecer?"],
@@ -133,6 +142,7 @@
       lose: ["Não percebo!", "Kinda Racist.", "Tenho de estudar o deck..."]
     },
     "DR.PAULO": {
+      start: ["Sim! O Paulo vem! E traz a maca.", "Deita-te aí, que isto não vai doer. Muito.", "Consulta marcada. Tu és o paciente."],
       pick: ["Sim! O Paulo vem!"],
       dmg: ["Doeu-me a mim, imagina a ti.", "Mais um bocadinho e tinha de preencher papelada.", "Não mexas. Quero ver se volta ao sítio sozinho.", "Interessante. A dor é toda tua.", "Isto vai deixar sequelas. Emocionais, pelo menos."],
       low: ["Pulsação fraca, caráter intacto.", "Tenho boas e más notícias. Esqueci-me das boas.", "Se alguém perguntar, morri de causas naturais."],
@@ -143,6 +153,16 @@
   };
   // shared with the TV (big moments when a match is decided)
   window.X3_QUOTES = Q;
+  // entering combat: at the start of a match (game 1, both at 20) each player says a "start" line, one after the other;
+  // a duel of their own (a provokes, b answers) replaces the general lines for that pair
+  const DUELS = [
+    { a: "CAMELO", line: "Ratatatata!", b: "MIGUEL", reply: "Bro, that's MY line." },
+    { a: "LAGRIFA", line: "Marca aí, Camelo: hoje é Emrakul.", b: "CAMELO", reply: "Um camelo nunca esquece um terreno que não saiu." },
+    { a: "MARQUES", line: "Ativei os logs. Nada de batota, Zeca.", b: "ZECA", reply: "Logs? I am the logs." },
+    { a: "LOMBA", line: "Zeca, o pai está a ver as tuas mãos.", b: "ZECA", reply: "Then the father shall watch me win." },
+    { a: "DR.PAULO", line: "Gui, chegaste atrasado à consulta.", b: "GUI", reply: "Desde que chegue a tempo de te foder." },
+    { a: "MIGUEL", line: "Chat, it's anime boy.", b: "AFONSO", reply: "Watch closely, chat. My final form." }
+  ];
   const PICK_MS = 5000, HIT_HOLD_MS = 6000, TYPE_CPS = 40, BIG_HIT = 3;
   const COUNTER_KINDS = ["dmg", "low", "heal", "win", "lose"];
   const RM = matchMedia("(prefers-reduced-motion: reduce)");
@@ -274,9 +294,10 @@
     st.b.style.top = top + "px";
   }
 
-  function say(half, st, kind) {
-    const q = draw(st.key, kind);
-    if (!q) return;
+  function say(half, st, kind) { return sayText(half, st, draw(st.key, kind)); }
+  // shows a phrase in a half; returns how long the typing takes (ms), 0 if nothing was said
+  function sayText(half, st, q) {
+    if (!q) return 0;
     st.timers.forEach(clearTimeout); st.timers = [];
     reserve(st.b, q);
     placeHalf(half, st);
@@ -288,8 +309,32 @@
       t.textContent = "";
       for (let i = 1; i <= q.length; i++) st.timers.push(setTimeout(() => { t.textContent = q.slice(0, i); }, i * 1000 / TYPE_CPS));
     }
-    const total = (RM.matches ? 0 : q.length * 1000 / TYPE_CPS) + HIT_HOLD_MS;
-    st.timers.push(setTimeout(() => st.b.classList.remove("show"), total));
+    const typing = RM.matches ? 0 : q.length * 1000 / TYPE_CPS;
+    st.timers.push(setTimeout(() => st.b.classList.remove("show"), typing + HIT_HOLD_MS));
+    return Math.max(typing, 1);
+  }
+
+  /* ---------- entering combat ---------- */
+  const greeted = new Map(); // pair → "said" (this match) | "played" (that match went on: a rematch may greet again)
+  const START_GAP_MS = 800;  // the answer starts this long after the first line has finished typing
+  function checkStart(list) {
+    if (list.length !== 2) return;
+    const g = document.querySelector(".lc-game");
+    const fresh = !!g && /^GAME 1\b.*0\D+0/.test(g.textContent || "") && list.every(x => lifeOf(x.half) === 20);
+    const pair = list.map(x => x.st.key).sort().join("|");
+    if (!fresh) { if (greeted.get(pair) === "said") greeted.set(pair, "played"); return; }
+    if (greeted.get(pair) === "said") return;
+    greeted.set(pair, "said");
+    const [x, y] = list, d = DUELS.find(d => (d.a === x.st.key && d.b === y.st.key) || (d.a === y.st.key && d.b === x.st.key));
+    let first, second, q1, q2;
+    if (d) { first = d.a === x.st.key ? x : y; second = first === x ? y : x; q1 = "\u201C" + d.line + "\u201D"; q2 = "\u201C" + d.reply + "\u201D"; }
+    else {
+      [first, second] = Math.random() < 0.5 ? [x, y] : [y, x];
+      q1 = first.p.start ? draw(first.st.key, "start") : null; q2 = second.p.start ? draw(second.st.key, "start") : null;
+    }
+    const t = sayText(first.half, first.st, q1);
+    const go = () => { if (second.half.isConnected) sayText(second.half, second.st, q2); };
+    if (q2) t ? setTimeout(go, t + START_GAP_MS) : go();
   }
 
   function checkCounter() {
@@ -297,13 +342,14 @@
     document.querySelectorAll(".lc-half").forEach(half => {
       const key = nk((half.querySelector(".lc-who b") || {}).textContent);
       const p = Q[key];
-      if (!p || !COUNTER_KINDS.some(k => p[k])) return;
+      if (!p || !COUNTER_KINDS.concat("start").some(k => p[k])) return;
       let st = halves.get(half);
       if (!st || st.key !== key) { if (st) st.b.remove(); st = setupHalf(half, key); halves.set(half, st); }
       if (!st.b.isConnected) half.appendChild(st.b);
       placeHalf(half, st);
       list.push({ half, st, p });
     });
+    checkStart(list);
     const out = [];
     document.querySelectorAll(".lc-half").forEach(half => {
       const it = list.find(x => x.half === half);

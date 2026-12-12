@@ -6,6 +6,7 @@
         --quotes quotes.json
 
 --quotes is a JSON file {"pick": [...], "dmg": [...], "low": [...], "heal": [...], "win": [...], "lose": [...]}
+and optionally "start": [...] (entering combat, said when a match starts).
 (Portuguese; pick needs 1 line, the others 1–3). Omit it to add the profile without phrases.
 Idempotent: running it again replaces that player's portraits and phrases and leaves the roster alone.
 
@@ -71,7 +72,8 @@ def main():
         for k in KINDS:
             if not q.get(k): sys.exit(f'quotes: "{k}" is missing or empty')
         f = ROOT / 'public/x3-quotes.js'; s = f.read_text(encoding='utf-8')
-        body = ',\n'.join(f'      {k}: [{", ".join(js_str(x) for x in q[k])}]' for k in KINDS)
+        kinds = (['start'] if q.get('start') else []) + KINDS  # "start" (entering combat) is optional
+        body = ',\n'.join(f'      {k}: [{", ".join(js_str(x) for x in q[k])}]' for k in kinds)
         block = f'    {js_str(key)}: {{\n{body}\n    }}'   # always quoted: keys like DR.PAULO are not identifiers
         old = re.search(rf'\n    (?:"{re.escape(key)}"|{re.escape(key)}): \{{.*?\n    \}}', s, re.S)
         if old:
