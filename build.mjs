@@ -31,6 +31,9 @@ writeFileSync(`${out}/.nojekyll`, '');
 
 // supabase-js only for Realtime; pinned version from the npm CDN. Polling works without it.
 const SUPABASE_JS = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js';
+// hash of that exact file (from the npm package): the browser refuses it if the CDN ever serves anything else.
+// Change both together: npm pack @supabase/supabase-js@<v> && openssl dgst -sha384 -binary package/dist/umd/supabase.js | openssl base64 -A
+const SUPABASE_SRI = 'sha384-rwykjmWNwVxboyFmvK9OXN0wj9hnMHA2aAHtits54DuACyCq0M2PrSNxhRb+hvXT';
 writeFileSync(`${out}/index.html`, `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -38,6 +41,9 @@ writeFileSync(`${out}/index.html`, `<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#05070A">
 <meta name="robots" content="noindex">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
 <title>CUBE³</title>
 <link rel="preconnect" href="https://wxsmdsadidlvbowjptkv.supabase.co">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;600;700&family=JetBrains+Mono:wght@400;700&display=swap">
@@ -47,7 +53,7 @@ writeFileSync(`${out}/index.html`, `<!DOCTYPE html>
 <div id="root"></div>
 <script src="${pv('x3-lagrifa.js')}"></script>
 <script src="${pv('x3-marcelo.js')}"></script>
-<script src="${SUPABASE_JS}" crossorigin="anonymous"></script>
+<script src="${SUPABASE_JS}" integrity="${SUPABASE_SRI}" crossorigin="anonymous"></script>
 <script src="app.js?v=${v}"></script>
 <script src="${pv('x3-avatars.js')}"></script>
 <script src="${pv('x3-quotes.js')}"></script>

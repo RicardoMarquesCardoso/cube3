@@ -8,3 +8,6 @@ const root = createRoot(document.getElementById('root')!);
 const render = () => root.render(<Boundary>{isCentral() ? <Central /> : <App />}</Boundary>);
 render();
 window.addEventListener('hashchange', render);
+
+// installable app: only on the published (https) site, so local test servers stay uncached
+if (location.protocol === 'https:' && 'serviceWorker' in navigator) void navigator.serviceWorker.register('sw.js').catch(() => {});
