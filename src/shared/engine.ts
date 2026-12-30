@@ -990,6 +990,7 @@ export function apply(state: EventState, secret: Secret, action: Action, ctx: Ct
         putMatch(s, { ...m!, status: 'completed', score: { a: action.a, b: action.b }, reportedAt: m!.reportedAt ?? ctx.now, reportedBy: m!.reportedBy });
         tel.push({ type: 'match_corrected', data: { match: m!.id, a: action.a, b: action.b, previous: m!.score ? `${m!.score.a}-${m!.score.b}` : null } });
         log(s, `OPERATOR OVERRIDE — T${m!.table} R${m!.round} SET ${action.a}–${action.b}`);
+        rollRounds(s, tel); // the correction may have closed the round (without this the league could never end)
         beep(s, 300, 0.2, 'sawtooth');
         break;
       }

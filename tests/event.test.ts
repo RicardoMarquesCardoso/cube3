@@ -1050,3 +1050,24 @@ test('away: a player who stepped away does not hold the others up; he can mark h
   s = await sim.must(away, { type: 'matchStart', id: r1[0].id });
   assert.equal(s.league!.matches.find((m) => m.id === r1[0].id)!.status, 'in_progress');
 });
+
+// ───────── C3-01: the operator's results close rounds too ─────────
+for (const format of ['champions', 'groups'] as const) {
+  test(`operator sets every ${format} result: rounds close and the league can be locked`, async () => {
+    const sim = new Sim();
+    const ps = await lobby(sim, format === 'groups' ? 6 : 4);
+    await sim.must(ps[0], { type: 'startVote' });
+    await votes(sim, ps, (_p, _i, s) => s.vote!.options[0]);
+    await sim.must(ps[0], { type: 'toFormatVote' });
+    await chooseFormat(sim, format);
+    await sim.must(ps[0], { type: 'toSeating' });
+    await sim.must(ps[0], { type: 'beginDraft' });
+    await sim.must(ps[0], { type: 'hostSkipDraft', scope: 'draft' });
+    await sim.must(ps[0], { type: 'hostStartPlay' });
+    for (const m of (await sim.state()).league!.matches) await sim.must(ps[0], { type: 'hostSetMatch', id: m.id, a: 2, b: 0 });
+    let s = await sim.state();
+    assert.equal(s.league!.round, s.league!.schedule.length - 1);
+    s = await sim.must(ps[0], { type: 'nextRound' });
+    assert.equal(s.phase, 'ko');
+  });
+}
