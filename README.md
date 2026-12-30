@@ -22,14 +22,19 @@ phones ──intentions──▶ Edge Function cube3-act ──validates with sr
 - **Time.** Deadlines are absolute server times; each phone measures its clock offset on every call.
   Timed transitions (booster rotation, runoff, “the Cube decides”) are committed lazily by any phone.
 - **Sealed votes.** Ballots live in `cube3_secrets`, never readable by clients.
+- **Group code.** When the server has the secret `CUBE3_GROUP_CODE`, a phone needs it once to take an identity.
+- **Operator.** If the operator cannot act, another player asks for the role and a second one confirms.
 - **Telemetry** is append-only (`cube3_telemetry`, update/delete blocked by trigger).
-- **Life counter** is local to the table’s phone and never synchronised.
+- **Life counter** is synchronised (`cube3_lives`); taps are sent in batches that count once even if re-sent.
+  A match result comes from the games played on it.
+- **Installable.** The published site can be added to the home screen; a phone is told when its table is free
+  (while the app is open or recently in the background: there is no push server).
 
 ## Layout
 
 | Path | What |
 |---|---|
-| `src/domain/` | Pure rules: draft, league, knockout, votes, event sizes, life counter, roster |
+| `src/domain/` | Pure rules: draft, league, Swiss, groups, brackets, re-opening results, votes, event sizes, life, roster |
 | `src/shared/engine.ts` | Event state, reducer (`apply`) and time transitions (`advance`) — runs on server and client |
 | `server/handler.ts` | Request handling, identity, concurrency (platform-neutral) + in-memory store |
 | `server/edge.ts` | Supabase Edge Function entry (Deno) |
@@ -39,6 +44,10 @@ phones ──intentions──▶ Edge Function cube3-act ──validates with sr
 | `src/shared/narrator.ts` | THE CUBE's voice: which recordings play at each moment, variants, player names, queue |
 | `src/shared/voice.ts` + `public/voice/` | The 140 recordings (70 originals, 20 + 40 event lines, 10 names) |
 | `public/x3-*.js` | Extra portraits and player phrases (DOM overlays) |
+| `public/portraits/` | Profile photos and wound portraits (mapped in `src/ui/photos.ts`) |
+| `public/sw.js`, `manifest.webmanifest` | Installable app |
+| `scripts/backup.mjs` | Backup / export of the data |
+| `.github/workflows/` | `ci` (tests, types, build check) and a weekly `backup` of the public data |
 | `supabase/` | SQL migration and the generated function bundle |
 | `docs/` | Built site served by GitHub Pages |
 
@@ -51,6 +60,8 @@ npm run dev       # local server emulating Supabase: http://localhost:8787/?api=
 python3 tests/e2e.py   # 4 browsers play a full event through the UI (needs `npm run dev` running)
 npm run preview   # .preview/index.html: every TV screen from sample states
 npm run shots     # capture them all at 1920×1080 (--compare DIR for a pixel diff)
+npm run typecheck # the whole app and the server
+npm run backup    # backups/<date>/; with CUBE3_SERVICE_KEY also telemetry (JSON + CSV) and secrets
 ```
 
 `?dev=NAME` gives a browser tab its own device identity, to play several subjects on one computer.
