@@ -15,6 +15,7 @@ const store = new MemoryStore();
 let skew = Number(process.env.SKEW_MS || 0); // simulate a phone/server clock difference
 const env = {
   now: () => Date.now() + skew, rng: Math.random,
+  groupCode: process.env.CUBE3_GROUP_CODE,
   sha256: async (s) => createHash('sha256').update('cube3:' + s).digest('hex'),
   sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
 };

@@ -47,6 +47,7 @@ const store: Store = {
 
 const env: Env = {
   now: () => Date.now(),
+  groupCode: Deno.env.get('CUBE3_GROUP_CODE'),
   rng: () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32,
   async sha256(s) {
     const b = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('cube3:' + s)));

@@ -63,8 +63,9 @@ export function Aborted({ onReconnect }: { onReconnect: () => void }) {
   );
 }
 const PHASE_LABEL: Record<string, string> = { lobby: 'LOBBY OPEN', vote: 'ELECTION', seating: 'SEATING', draft: 'DRAFT', league: 'LEAGUE', ko: 'ELIMINATION', champion: 'RESOLVED', cancelled: 'TERMINATED' };
-export function Select({ sel, onSel, onLock, active, busy, error, onWatch }: {
+export function Select({ sel, onSel, onLock, active, busy, error, onWatch, code, onCode }: {
   sel: string | null; onSel: (id: string) => void; onLock: () => void; active: EventState | null; busy: boolean; error: string | null; onWatch: (() => void) | null;
+  /** null while the server has not asked for the group code */ code: string | null; onCode: (c: string) => void;
 }) {
   const inEvent = new Set(active?.players ?? []);
   const p = sel ? ROSTER.find((x) => x.id === sel) : undefined;
@@ -91,6 +92,10 @@ export function Select({ sel, onSel, onLock, active, busy, error, onWatch }: {
       </div>
       {inEvent.size > 0 && <p className="mono note">{'●'} ALREADY IN THE ACTIVE PROTOCOL. LOCK IN AS YOURSELF FROM THE SAME PHONE TO RECONNECT.</p>}
       {error && <div className="alarm col" role="alert" style={{ gap: 0 }}><div className="stripes" /><div className="mono" style={{ fontSize: 11, color: '#F0C8C4' }}>{error}</div></div>}
+      {code !== null && (
+        <input className="mono" aria-label="Group code" placeholder="GROUP CODE" value={code} maxLength={64} autoCapitalize="characters" autoComplete="off" spellCheck={false}
+          onChange={(e) => onCode(e.target.value)} style={{ height: 44, fontSize: 18, letterSpacing: '.2em', textAlign: 'center', background: 'transparent', color: 'inherit', border: '1.5px solid var(--line2)' }} />
+      )}
       <div className="panel row">
         <div>
           <div className="mono label" style={{ fontSize: 10 }}>{p ? 'IDENTITY SELECTED' : 'AWAITING SELECTION'}</div>

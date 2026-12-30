@@ -1172,3 +1172,15 @@ test('life: the same batch sent twice is applied once, also after other taps; a 
   assert.equal(await life(undefined, -1), 13); // phones with the previous app keep working
   assert.equal((await send('x', -1)).ok, false);
 });
+
+// ───────── C3-05: group code ─────────
+test('group code: asked only when the server has one; case and dashes do not matter', async () => {
+  const sim = new Sim(); const env = { ...sim.env, groupCode: 'Mox-Pearl-77' };
+  const enter = (code?: string) => handle({ op: 'enter', player: 'ricardo', token: 'device_' + 'z'.repeat(30), code }, sim.store, env);
+  const a = await enter();
+  assert.equal(!a.ok && a.error, 'NEED_GROUP_CODE');
+  const b = await enter('black lotus');
+  assert.equal(!b.ok && b.error, 'WRONG_GROUP_CODE');
+  assert.equal(sim.store.rows.size, 0);
+  assert.ok((await enter('mox pearl 77')).ok);
+});

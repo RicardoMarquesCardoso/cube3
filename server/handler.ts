@@ -17,11 +17,11 @@ export interface Store {
   /** writes if `version` is current (0 = create); false on conflict */
   saveLife(eventId: string, matchId: string, row: LifeRow, version: number): Promise<boolean>;
 }
-export interface Env { now(): number; rng(): number; sha256(s: string): Promise<string>; sleep(ms: number): Promise<void> }
+export interface Env { now(): number; rng(): number; sha256(s: string): Promise<string>; sleep(ms: number): Promise<void>; /** when set, a phone needs it to take an identity (never committed: a server secret) */ groupCode?: string }
 
 type Req =
   | { op: 'ping' }
-  | { op: 'enter'; player: string; token: string }
+  | { op: 'enter'; player: string; token: string; code?: string }
   | { op: 'act'; eventId: string; token: string; action: Action }
   | { op: 'life'; eventId: string; token: string; id: string; game: number; ops: LifeOp[]; bid?: string };
 export type Resp =
@@ -30,6 +30,7 @@ export type Resp =
 
 const ID = /^[a-z0-9-]{4,40}$/;
 const TOKEN = /^[A-Za-z0-9_-]{20,100}$/;
+const codeKey = (s: unknown) => (typeof s === 'string' ? s.slice(0, 80).replace(/[\s-]+/g, '').toUpperCase() : '');
 const actorOf = (sec: Secret, hash: string) => Object.entries(sec.tokens).find(([, h]) => h === hash)?.[0] ?? null;
 
 function hex(n: number, rng: () => number) { let s = ''; for (let i = 0; i < n; i++) s += Math.floor(rng() * 16).toString(16); return s; }
@@ -43,6 +44,8 @@ export async function handle(raw: unknown, store: Store, env: Env): Promise<Resp
   if (req.op === 'enter') {
     if (!isProfile(req.player)) return fail('UNKNOWN_PROFILE');
     if (typeof req.token !== 'string' || !TOKEN.test(req.token)) return fail('BAD_TOKEN');
+    const want = codeKey(env.groupCode);
+    if (want && codeKey(req.code) !== want) return fail(codeKey(req.code) ? 'WRONG_GROUP_CODE' : 'NEED_GROUP_CODE');
     const tokenHash = await env.sha256(req.token);
     for (let attempt = 0; attempt < 6; attempt++) {
       const now = env.now();

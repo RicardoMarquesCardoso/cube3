@@ -39,6 +39,7 @@ const ERR: Record<string, string> = {
   PROTOCOL_CANCELLED: 'PROTOCOL TERMINATED.',
   NEEDS_ANOTHER_PLAYER: 'ANOTHER PLAYER HAS TO CONFIRM.', WAIT_BEFORE_TAKEOVER: 'WAIT TWO MINUTES, THEN TRY AGAIN.',
   NEXT_MATCH_STARTED: 'A MATCH THAT FOLLOWS FROM THIS ONE HAS ALREADY STARTED.', NOTHING_TO_REOPEN: 'THIS RESULT CANNOT BE RE-OPENED.',
+  NEED_GROUP_CODE: 'ENTER THE GROUP CODE TO TAKE AN IDENTITY.', WRONG_GROUP_CODE: 'WRONG GROUP CODE.',
   ANOTHER_PROTOCOL_OPEN: 'ANOTHER PROTOCOL IS ALREADY OPEN.',
 };
 const errText = (e?: string) => (e ? ERR[e] ?? `REQUEST REFUSED // ${e}` : 'UNKNOWN ERROR');
@@ -90,6 +91,8 @@ export function App() {
   const [link, setLink] = useState<net.LinkState>('polling');
   const [ops, setOps] = useState(false);
   const [role, setRole] = useState(false);
+  const [askCode, setAskCode] = useState(false);
+  const [code, setCode] = useState('');
   const [counter, setCounter] = useState<string | null>(null);
   const [annSeen, setAnnSeen] = useState(0);
   const [now, setNow] = useState(net.now());
@@ -192,15 +195,18 @@ export function App() {
   // ───────── navigation ─────────
   const join = async (player: string) => {
     setBusy(true); setSelErr(null); setCanWatch(false);
-    const r = await net.enter(player);
+    const r = await net.enter(player, code.trim() || net.groupCode.get());
     setBusy(false);
     if (r.ok && r.eventId && r.state && typeof r.version === 'number') {
+      if (code.trim()) net.groupCode.set(code.trim());
+      setAskCode(false); setCode('');
       net.session.set({ eventId: r.eventId, player }); setResume({ eventId: r.eventId, player });
       played.current = -1; setAnnSeen(0);
       setMe(player); setSnap({ id: r.eventId, version: r.version, state: r.state }); setScreen('event');
       return true;
     }
     setSelErr(errText(r.error));
+    if (r.error === 'NEED_GROUP_CODE' || r.error === 'WRONG_GROUP_CODE') setAskCode(true);
     if (r.error === 'WRONG_PHASE' && r.eventId) setCanWatch(true);
     return false;
   };
@@ -299,7 +305,7 @@ export function App() {
         {screen === 'profiles' && file && <ProfileFile key={file} id={file} h={hist} onOpen={(id) => setFile(id)} onBack={() => setFile(null)} />}
         {screen === 'aborted' && <Aborted onReconnect={() => { setScreen('entry'); say('RECONNECTING TO CUBE...'); }} />}
         {screen === 'select' && <Select sel={sel} onSel={(id) => { setSel(id); if (sound) tone(640, 0.05); }} active={active} busy={busy} error={selErr}
-          onLock={() => sel && void join(sel)} onWatch={canWatch || (active && active.phase !== 'lobby') ? () => void watchActive() : null} />}
+          onLock={() => sel && void join(sel)} code={askCode ? code : null} onCode={setCode} onWatch={canWatch || (active && active.phase !== 'lobby') ? () => void watchActive() : null} />}
         {screen === 'event' && ctx && s && (
           <>
             {claim && player && (

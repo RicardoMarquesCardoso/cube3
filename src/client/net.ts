@@ -74,7 +74,8 @@ async function post(body: unknown, timeoutMs = 12000): Promise<Resp> {
   } finally { clearTimeout(tm); }
 }
 export const ping = () => post({ op: 'ping' }, 6000);
-export const enter = (player: string) => post({ op: 'enter', player, token: deviceToken() });
+export const groupCode = { get: () => ls.get('cube3.group') ?? '', set: (c: string) => ls.set('cube3.group', c) };
+export const enter = (player: string, code = groupCode.get()) => post({ op: 'enter', player, token: deviceToken(), code });
 export const act = (eventId: string, action: Action) => post({ op: 'act', eventId, token: deviceToken(), action });
 
 async function rest(q: string): Promise<Snapshot[] | null> {
