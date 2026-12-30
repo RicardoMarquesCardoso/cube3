@@ -10,5 +10,6 @@
     "skipLibCheck": true,
     "types": []
   },
-  "include": ["src", "server"]
+  "include": ["src", "server"],
+  "exclude": ["src/ui/tv/Preview.tsx"]
 }
