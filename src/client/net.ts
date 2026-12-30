@@ -20,7 +20,7 @@ export interface Resp {
   state?: EventState; me?: string | null; reply?: { myVote?: string | null; me?: string | null; host?: boolean };
   life?: LifeRow; lifeVersion?: number;
 }
-export interface LifeRow { game: number; life: [number, number]; curve: [number, number, number][]; t0: number }
+export interface LifeRow { game: number; life: [number, number]; curve: [number, number, number][]; t0: number; seen?: string[] }
 export interface LifeSnap { row: LifeRow; version: number }
 export type LifeOp = { side: 0 | 1; d?: number; set?: number };
 
@@ -152,7 +152,9 @@ export function watch(eventId: string, onSnap: (s: Snapshot) => void, onLink: (l
 }
 
 // ───────── synced life totals (one row per running match, apart from the event) ─────────
-export const sendLife = (eventId: string, id: string, game: number, ops: LifeOp[]) => post({ op: 'life', eventId, token: deviceToken(), id, game, ops }, 8000);
+/** An id per batch of taps: sending the same batch again (lost reply) does not count it twice. */
+export const batchId = () => Array.from(crypto.getRandomValues(new Uint8Array(9)), (x) => x.toString(16).padStart(2, '0')).join('');
+export const sendLife = (eventId: string, id: string, game: number, ops: LifeOp[], bid: string) => post({ op: 'life', eventId, token: deviceToken(), id, game, ops, bid }, 8000);
 export async function fetchLife(eventId: string, id: string): Promise<LifeSnap | null> {
   try {
     const r = await fetch(`${LIVES}?key=eq.${encodeURIComponent(eventId + ':' + id)}&select=game,life,curve,t0,version`, { headers: H, cache: 'no-store' });
@@ -205,7 +207,7 @@ export function watchLife(eventId: string, id: string, onSnap: (s: LifeSnap) => 
         .on('postgres_changes', { event: '*', schema: 'public', table: 'cube3_lives', filter: `key=eq.${eventId}:${id}` },
           (p: { new?: LifeRow & { version: number } }) => {
             const n = p.new;
-            if (n && Array.isArray(n.life) && typeof n.version === 'number') onSnap({ row: { game: n.game, life: n.life, curve: n.curve, t0: Number(n.t0) }, version: n.version });
+            if (n && Array.isArray(n.life) && typeof n.version === 'number') onSnap({ row: { game: n.game, life: n.life, curve: n.curve, t0: Number(n.t0), seen: n.seen }, version: n.version });
             else void pull();
           })
         .subscribe((status: string) => { live = status === 'SUBSCRIBED'; if (live) void pull(); });

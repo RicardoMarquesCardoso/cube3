@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Sim, seeded } from './helpers';
+import { handle } from '../server/handler';
 import { ROSTER } from '../src/domain/profiles';
 import { advance, hasDue, EventState, koAll, rankRows, seededRng, TRANSFER_MS, aheadMatch, canStart, playable, playingNow } from '../src/shared/engine';
 import { totalPicks } from '../src/domain/draft';
@@ -1156,4 +1157,18 @@ test('re-open a tiebreak result after a shared cut; postgres key order does not 
   const row = sim.store.rows.get(sim.eventId)!; row.state = flip(row.state) as typeof row.state;
   s = await sim.must(ps[0], { type: 'hostReopenKo', key: m.key });
   assert.equal(bracket(s), before);
+});
+
+// ───────── C3-04: a re-sent batch of taps counts once ─────────
+test('life: the same batch sent twice is applied once, also after other taps; a bad id is refused', async () => {
+  const sim = new Sim(); await toBracket(sim, 4, 'champions');
+  const m = (await sim.state()).league!.matches[0];
+  await sim.must(m.a, { type: 'matchStart', id: m.id });
+  const send = async (bid: string | undefined, d: number) => handle({ op: 'life', eventId: sim.eventId, token: sim.tok(m.a), id: m.id, game: 1, ops: [{ side: 0, d }], bid }, sim.store, sim.env);
+  const life = async (bid: string | undefined, d: number) => { const r = await send(bid, d); assert.ok(r.ok); return r.ok ? r.life!.life[0] : 0; };
+  assert.equal(await life('batch-0001', -5), 15);
+  assert.equal(await life('batch-0002', -1), 14);
+  assert.equal(await life('batch-0001', -5), 14);
+  assert.equal(await life(undefined, -1), 13); // phones with the previous app keep working
+  assert.equal((await send('x', -1)).ok, false);
 });

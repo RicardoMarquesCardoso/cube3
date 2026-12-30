@@ -1,6 +1,6 @@
 // Server side of CUBE³: authoritative, platform-neutral (runs in Deno on Supabase and in Node tests).
 import { apply, createEvent, isActivePhase, Action, ACTION_TYPES, EventState, Secret, Tel, STALE_MS, GameLife, koMatch, rolling } from '../src/shared/engine';
-import { LifeRow, LifeOp, applyLifeOps, freshLife } from '../src/domain/life';
+import { LifeRow, LifeOp, applyLifeOps, freshLife, SEEN_MAX } from '../src/domain/life';
 import { gameNo, Playable } from '../src/domain/play';
 import { isProfile } from '../src/domain/profiles';
 
@@ -23,7 +23,7 @@ type Req =
   | { op: 'ping' }
   | { op: 'enter'; player: string; token: string }
   | { op: 'act'; eventId: string; token: string; action: Action }
-  | { op: 'life'; eventId: string; token: string; id: string; game: number; ops: LifeOp[] };
+  | { op: 'life'; eventId: string; token: string; id: string; game: number; ops: LifeOp[]; bid?: string };
 export type Resp =
   | { ok: true; serverNow: number; eventId?: string; version?: number; state?: EventState; me?: string | null; reply?: unknown; life?: LifeRow; lifeVersion?: number }
   | { ok: false; serverNow: number; error: string; eventId?: string; version?: number; state?: EventState };
@@ -107,6 +107,7 @@ export async function handle(raw: unknown, store: Store, env: Env): Promise<Resp
     if (typeof req.token !== 'string' || !TOKEN.test(req.token)) return fail('BAD_TOKEN');
     if (typeof req.id !== 'string' || !MATCH_ID.test(req.id) || !Number.isInteger(req.game)) return fail('BAD_REQUEST');
     if (!Array.isArray(req.ops) || req.ops.length > 60) return fail('BAD_REQUEST');
+    if (req.bid !== undefined && (typeof req.bid !== 'string' || !BATCH_ID.test(req.bid))) return fail('BAD_REQUEST');
     const tokenHash = await env.sha256(req.token);
     const ev = await store.load(req.eventId);
     if (!ev) return fail('NO_SUCH_EVENT');
@@ -120,7 +121,10 @@ export async function handle(raw: unknown, store: Store, env: Env): Promise<Resp
       const now = env.now();
       const cur = await store.loadLife(req.eventId, req.id);
       const base = cur && cur.row.game === game ? cur.row : freshLife(game, m.gameStartedAt ?? now);
-      const next = applyLifeOps(base, req.ops, now);
+      // a batch re-sent because its reply got lost: already counted
+      if (cur && req.bid && base.seen?.includes(req.bid)) return { ok: true, serverNow: now, life: cur.row, lifeVersion: cur.version };
+      const applied = applyLifeOps(base, req.ops, now);
+      const next = req.bid ? { ...applied, seen: [...(base.seen ?? []), req.bid].slice(-SEEN_MAX) } : applied;
       if (cur && cur.row === next) return { ok: true, serverNow: now, life: next, lifeVersion: cur.version };
       if (await store.saveLife(req.eventId, req.id, next, cur?.version ?? 0)) return { ok: true, serverNow: now, life: next, lifeVersion: (cur?.version ?? 0) + 1 };
       await env.sleep(20 + env.rng() * 60);
@@ -130,6 +134,7 @@ export async function handle(raw: unknown, store: Store, env: Env): Promise<Resp
   return fail('BAD_REQUEST');
 }
 
+const BATCH_ID = /^[A-Za-z0-9_-]{8,40}$/;
 const MATCH_ID = /^(r\d{1,2}t\d{1,2}|sf1|sf2|final|gf2|po\d{1,2}_\d{1,2}|[ewl]\d_\d{1,2})$/;
 /** the running match with this id (any round in rolling leagues, the current round in Swiss; or a knockout match), or null */
 function findLive(s: EventState, id: string): Playable | null {

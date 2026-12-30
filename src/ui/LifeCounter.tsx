@@ -29,19 +29,24 @@ function useSyncedLife(eventId: string, id: string, game: number, running: boole
   const [srv, setSrv] = useState<net.LifeSnap | null>(null);
   const [, bump] = useState(0);
   const queue = useRef<net.LifeOp[]>([]), inflight = useRef<net.LifeOp[]>([]), held = useRef<net.LifeSnap | null>(null);
+  /** a batch whose outcome is unknown: it is re-sent as it was, with the same id */
+  const retry = useRef<{ bid: string; ops: net.LifeOp[] } | null>(null);
   const groups = useRef<Group[]>([]);
   const [err, setErr] = useState<string | null>(null);
   const take = (s: net.LifeSnap) => setSrv((c) => (!c || s.version >= c.version ? s : c));
 
   useEffect(() => net.watchLife(eventId, id, (s) => { if (inflight.current.length) { if (!held.current || s.version > held.current.version) held.current = s; } else take(s); }), [eventId, id]);
-  useEffect(() => { groups.current = []; queue.current = []; bump((x) => x + 1); }, [game]);
+  useEffect(() => { groups.current = []; queue.current = []; retry.current = null; bump((x) => x + 1); }, [game]);
   const flushRef = useRef<() => Promise<void>>(async () => {});
   flushRef.current = async () => {
-    if (inflight.current.length || !queue.current.length) return;
-    inflight.current = queue.current; queue.current = [];
-    const r = await net.sendLife(eventId, id, game, inflight.current);
+    if (inflight.current.length || (!queue.current.length && !retry.current)) return;
+    const batch = retry.current ?? { bid: net.batchId(), ops: queue.current.slice(0, 60) };
+    if (!retry.current) queue.current = queue.current.slice(batch.ops.length);
+    retry.current = null;
+    inflight.current = batch.ops;
+    const r = await net.sendLife(eventId, id, game, batch.ops, batch.bid);
     if (r.ok && r.life) { take({ row: r.life, version: r.lifeVersion ?? 0 }); setErr(null); }
-    else if (r.error === 'LINK_DOWN' || r.error === 'BUSY_RETRY') { queue.current = [...inflight.current, ...queue.current]; setErr('OFFLINE — TAPS QUEUED'); }
+    else if (r.error === 'LINK_DOWN' || r.error === 'BUSY_RETRY' || r.error === 'SERVER_ERROR') { retry.current = batch; setErr('OFFLINE — TAPS QUEUED'); }
     else setErr(r.error ?? 'ERROR');
     inflight.current = [];
     if (held.current) { take(held.current); held.current = null; }
@@ -60,7 +65,8 @@ function useSyncedLife(eventId: string, id: string, game: number, running: boole
 
   const base: [number, number] = srv && srv.row.game === game ? [srv.row.life[0], srv.row.life[1]] : [20, 20];
   const life: [number, number] = [base[0], base[1]];
-  for (const o of [...inflight.current, ...queue.current]) {
+  const unsure = retry.current && !srv?.row.seen?.includes(retry.current.bid) ? retry.current.ops : [];
+  for (const o of [...unsure, ...inflight.current, ...queue.current]) {
     if (typeof o.set === 'number') life[o.side] = o.set; else if (typeof o.d === 'number') life[o.side] += o.d;
   }
   const push = (o: net.LifeOp) => { queue.current = [...queue.current, o]; bump((x) => x + 1); };

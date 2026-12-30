@@ -40,7 +40,8 @@ export const woundLevel = (w: Wound) => (w === 'normal' ? 0 : w === 'ferido' ? 1
 
 // ───────── synced table counter (server-side record) ─────────
 /** The live life totals of one match's current game, kept apart from the event state. */
-export interface LifeRow { game: number; life: [number, number]; curve: [number, number, number][]; t0: number }
+export interface LifeRow { game: number; life: [number, number]; curve: [number, number, number][]; t0: number; /** ids of the latest tap batches applied, so a re-sent batch is not counted twice */ seen?: string[] }
+export const SEEN_MAX = 120;
 /** delta on a side, or an absolute value (manual entry / undo of a manual entry) */
 export type LifeOp = { side: 0 | 1; d?: number; set?: number };
 export const START_LIFE = 20;
