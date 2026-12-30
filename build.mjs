@@ -1,7 +1,7 @@
 // Builds the site into docs/ (served by GitHub Pages) and the edge function bundle.
 //   node build.mjs           → docs/ + supabase/functions/cube3-act/index.ts
 import { build } from 'esbuild';
-import { mkdirSync, copyFileSync, writeFileSync, readFileSync, readdirSync, rmSync, existsSync } from 'node:fs';
+import { mkdirSync, cpSync, copyFileSync, writeFileSync, readFileSync, readdirSync, rmSync, existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 
 const out = 'docs';
@@ -26,6 +26,7 @@ mkdirSync(`${out}/voice`, { recursive: true });
 const voice = existsSync('public/voice') ? readdirSync('public/voice').filter((f) => f.endsWith('.mp3')) : [];
 for (const f of voice) copyFileSync(`public/voice/${f}`, `${out}/voice/${f}`);
 writeFileSync(`${out}/voice/manifest.json`, JSON.stringify(voice.map((f) => f.slice(0, -4)).sort()));
+cpSync('public/portraits', `${out}/portraits`, { recursive: true });
 writeFileSync(`${out}/.nojekyll`, '');
 
 // supabase-js only for Realtime; pinned version from the npm CDN. Polling works without it.

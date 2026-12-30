@@ -3,7 +3,7 @@
 // `npm run shots` to capture every state at 1920×1080.
 //   node scripts/tv-preview.mjs
 import { build } from 'esbuild';
-import { mkdirSync, rmSync, writeFileSync, readFileSync, copyFileSync, readdirSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync, readFileSync, copyFileSync, cpSync, readdirSync } from 'node:fs';
 
 const out = '.preview';
 rmSync(out, { recursive: true, force: true });
@@ -22,6 +22,7 @@ await build({
   define: { 'process.env.NODE_ENV': '"production"' }, outfile: `${out}/preview.js`, legalComments: 'none', logLevel: 'warning',
 });
 for (const f of readdirSync('public')) if (f.startsWith('x3-') && f.endsWith('.js')) copyFileSync(`public/${f}`, `${out}/${f}`);
+cpSync('public/portraits', `${out}/portraits`, { recursive: true });
 const css = readFileSync('src/styles.css', 'utf8');
 writeFileSync(`${out}/index.html`, `<!DOCTYPE html>
 <html lang="en">

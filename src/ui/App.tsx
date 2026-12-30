@@ -108,7 +108,6 @@ export function App() {
   }, []);
 
   // clock
-  useEffect(() => { const t = setInterval(() => setNow(net.now()), 100); return () => clearInterval(t); }, []);
   useEffect(() => { void net.ping(); const t = setInterval(() => void net.ping(), 60000); return () => clearInterval(t); }, []);
 
   // live state for the current event
@@ -129,6 +128,9 @@ export function App() {
 
   const view = useMemo(() => (snap ? advance(snap.state, now) : null), [snap, now]);
   const s = view;
+  // the draft (hold to transmit) and the election ("the Cube decides") animate from the clock; the rest is in seconds
+  const tickMs = s?.phase === 'draft' || s?.phase === 'vote' ? 100 : 250;
+  useEffect(() => { const t = setInterval(() => setNow(net.now()), tickMs); return () => clearInterval(t); }, [tickMs]);
   const skin: Skin = screen === 'event' && s ? s.phase : screen === 'event' ? 'lobby' : screen;
 
   // sounds: play what the server queued, never the backlog from before we arrived
