@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Sim, seeded } from './helpers';
 import { handle } from '../server/handler';
 import { ROSTER } from '../src/domain/profiles';
-import { advance, hasDue, EventState, koAll, rankRows, seededRng, TRANSFER_MS, aheadMatch, canStart, playable, playingNow } from '../src/shared/engine';
+import { advance, hasDue, EventState, koAll, rankRows, seededRng, TRANSFER_MS, aheadMatch, canStart, playable, playingNow, freeMatchFor } from '../src/shared/engine';
 import { totalPicks } from '../src/domain/draft';
 import { standings } from '../src/domain/league';
 
@@ -1205,4 +1205,22 @@ test('pick: a confirmation or retraction carrying an older pick is refused', asy
     assert.equal(!r.ok && r.error, 'STALE_PICK');
   }
   await sim.must(ps[1], { type: 'confirmPick', pick: '1.2' });
+});
+
+// ───────── C3-12: who can sit down now ─────────
+test('free table: league pairs who can start; nothing while playing or away; knockout ready matches', async () => {
+  const sim = new Sim(); const ps = await toBracket(sim, 4, 'champions');
+  let s = await sim.state();
+  const m = s.league!.matches.find((x) => x.round === 1)!;
+  assert.deepEqual(freeMatchFor(s, m.a), { id: m.id, opp: m.b });
+  s = await sim.must(m.a, { type: 'matchStart', id: m.id });
+  assert.equal(freeMatchFor(s, m.a), null);
+  const other = s.league!.matches.find((x) => x.round === 1 && x.id !== m.id)!;
+  assert.equal(freeMatchFor(s, other.a)!.id, other.id);
+  s = await sim.must(ps[0], { type: 'setAway', player: other.a, away: true });
+  assert.equal(freeMatchFor(s, other.a), null);
+  assert.equal(freeMatchFor(s, other.b), null);
+  const ko = new Sim(); await toBracket(ko, 4, 'single_elim');
+  const k = await ko.state();
+  assert.equal(freeMatchFor(k, open(k)[0].a)!.id, open(k)[0].key);
 });

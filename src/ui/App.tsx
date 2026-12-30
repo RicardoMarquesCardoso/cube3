@@ -1,6 +1,6 @@
 import { Component, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Action, EventState, Phase } from '../shared/engine';
-import { advance, hasDue, koMatch, CLAIM_MS } from '../shared/engine';
+import { advance, hasDue, koMatch, freeMatchFor, CLAIM_MS } from '../shared/engine';
 import { nameOf, ROSTER } from '../domain/profiles';
 import type { KoMatch } from '../domain/knockout';
 import * as net from '../client/net';
@@ -140,6 +140,26 @@ export function App() {
     if (played.current < 0) { played.current = top; return; }
     for (const f of s.fx) if (f.id > played.current) { if (sound) tone(f.f, f.d, f.type); played.current = f.id; }
   }, [s?.fxSeq]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // "your table is free": told once per match, not on the first look after opening the app
+  const free = s && me ? freeMatchFor(s, me) : null;
+  const freeKey = free && snap ? `${snap.id}:${free.id}` : '';
+  const told = useRef<string | null>(null);
+  const [asked, setAsked] = useState(false);
+  useEffect(() => {
+    if (!snap || !me) { told.current = null; return; }
+    if (told.current === null) { told.current = freeKey; return; }
+    if (!free || freeKey === told.current) return;
+    told.current = freeKey;
+    const text = `YOUR TABLE IS FREE // VS ${nameOf(free.opp)}`;
+    setToast({ text, until: Date.now() + 6000 });
+    if (sound) tone(880, 0.18, 'sine');
+    navigator.vibrate?.([200, 100, 200]);
+    if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
+      void navigator.serviceWorker?.getRegistration().then((r) => r?.showNotification('CUBE³', { body: text, tag: freeKey, icon: 'icon-192.png' })).catch(() => {});
+    }
+  }, [freeKey, snap?.id, me]); // eslint-disable-line react-hooks/exhaustive-deps
+  const canAsk = !asked && typeof Notification !== 'undefined' && Notification.permission === 'default' && 'serviceWorker' in navigator;
 
   // announcements: only fresh ones
   useEffect(() => { if (snap && annSeen === 0) setAnnSeen(snap.state.announce && snap.state.announce.until > net.now() ? snap.state.announce.seq - 1 : snap.state.announce?.seq ?? 0); }, [snap, annSeen]);
@@ -332,6 +352,9 @@ export function App() {
             {s.phase === 'ko' && s.ko && <Knockout {...ctx} />}
             {s.phase === 'champion' && <Champion s={s} onNew={leaveToEntry} />}
             {s.phase === 'cancelled' && <Cancelled s={s} onNew={leaveToEntry} />}
+            {canAsk && player && (s.phase === 'league' || s.phase === 'ko') && (
+              <button className="linkbtn mono" onClick={() => { void Notification.requestPermission().finally(() => setAsked(true)); }}>NOTIFY ME WHEN MY TABLE IS FREE</button>
+            )}
           </>
         )}
       </main>

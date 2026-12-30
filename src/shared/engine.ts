@@ -128,6 +128,19 @@ export function koMatch(k: KoState | null, key: string): KoMatch | null {
 }
 export const koAll = (k: KoState | null): KoMatch[] =>
   k ? [...Object.values(k.tb ?? {}), ...Object.values(k.em ?? {}), k.sf1, k.sf2, k.final].filter(Boolean) as KoMatch[] : [];
+/** The match this player can start right now (their table is free and so is the opponent), or null. */
+export function freeMatchFor(s: EventState, p: string): { id: string; opp: string } | null {
+  const mine = (m: { a: string; b: string }) => m.a === p || m.b === p;
+  let list: { id: string; a: string; b: string; status: string }[] = [], can: (m: { id: string }) => boolean = () => true;
+  if (s.phase === 'league' && s.league) {
+    const L = s.league;
+    list = [...L.matches].sort((x, y) => x.round - y.round);
+    can = (m) => canStart(L, m as Match, s.away);
+  } else if (s.phase === 'ko' && s.ko) list = koAll(s.ko).map((m) => ({ ...m, id: m.key }));
+  if (s.away?.includes(p) || list.some((m) => mine(m) && (m.status === 'in_progress' || m.status === 'awaiting_confirmation'))) return null;
+  const m = list.find((x) => mine(x) && x.status === 'ready' && can(x));
+  return m ? { id: m.id, opp: m.a === p ? m.b : m.a } : null;
+}
 /** Deterministic random numbers from a text seed (so phones and server draw the same pairings). */
 export function seededRng(seed: string): () => number {
   let h = 2166136261;
