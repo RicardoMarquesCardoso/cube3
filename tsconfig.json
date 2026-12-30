@@ -10,5 +10,5 @@
     "skipLibCheck": true,
     "types": []
   },
-  "include": ["src/domain", "src/shared", "src/client", "server"]
+  "include": ["src", "server"]
 }
