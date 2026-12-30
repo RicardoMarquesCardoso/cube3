@@ -93,7 +93,7 @@ export function Select({ sel, onSel, onLock, active, busy, error, onWatch, code,
       {inEvent.size > 0 && <p className="mono note">{'●'} ALREADY IN THE ACTIVE PROTOCOL. LOCK IN AS YOURSELF FROM THE SAME PHONE TO RECONNECT.</p>}
       {error && <div className="alarm col" role="alert" style={{ gap: 0 }}><div className="stripes" /><div className="mono" style={{ fontSize: 11, color: '#F0C8C4' }}>{error}</div></div>}
       {code !== null && (
-        <input className="mono" aria-label="Group code" placeholder="GROUP CODE" value={code} maxLength={64} autoCapitalize="characters" autoComplete="off" spellCheck={false}
+        <input autoFocus className="mono" aria-label="Group code" placeholder="GROUP CODE" value={code} maxLength={64} autoCapitalize="characters" autoComplete="off" spellCheck={false}
           onChange={(e) => onCode(e.target.value)} style={{ height: 44, fontSize: 18, letterSpacing: '.2em', textAlign: 'center', background: 'transparent', color: 'inherit', border: '1.5px solid var(--line2)' }} />
       )}
       <div className="panel row">
