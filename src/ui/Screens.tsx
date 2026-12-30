@@ -294,10 +294,10 @@ export function Draft({ s, me, now, act, busy }: Ctx) {
   const sent = useRef(false);
   useEffect(() => {
     if (holding && !pending && now - holdAt >= HOLD_MS && !sent.current) {
-      sent.current = true; setPending(true); setHoldAt(0); act({ type: 'confirmPick' });
+      sent.current = true; setPending(true); setHoldAt(0); act({ type: 'confirmPick', pick: key });
     }
     if (!holding) sent.current = false;
-  }, [now, holding, holdAt, pending, act]);
+  }, [now, holding, holdAt, pending, act, key]);
   const i = me ? s.seats.indexOf(me) : -1, k = s.seats.length;
   const passTo = i >= 0 ? s.seats[(d.pos.pack % 2 === 1 ? i + 1 : i - 1 + k) % k] : null;
   const cards = cardsLeft(d.pos);
@@ -333,12 +333,12 @@ export function Draft({ s, me, now, act, busy }: Ctx) {
           onPointerDown={() => { if (started && !mineOk && !pending && !busy) setHoldAt(now); }}
           onPointerUp={() => setHoldAt(0)} onPointerLeave={() => setHoldAt(0)} onPointerCancel={() => setHoldAt(0)}
           onContextMenu={(e) => e.preventDefault()}
-          onClick={(e) => { if (e.detail === 0 && started && !mineOk && !pending) { setPending(true); act({ type: 'confirmPick' }); } }}>
+          onClick={(e) => { if (e.detail === 0 && started && !mineOk && !pending) { setPending(true); act({ type: 'confirmPick', pick: key }); } }}>
           <div className="fillbar" style={{ width: `${fill}%` }} />
           <span>{!started ? 'STAND BY…' : mineOk ? 'INPUT RECEIVED ✓' : pending ? 'TRANSMITTING…' : holding ? 'TRANSMITTING…' : 'HOLD TO TRANSMIT'}</span>
         </button>
       ) : <div className="pending mono">SPECTATOR // DRAFT IN PROGRESS</div>}
-      {mineOk && !d.transferUntil && <button className="linkbtn mono" disabled={busy} onClick={() => act({ type: 'retract' })}>RETRACT TRANSMISSION</button>}
+      {mineOk && !d.transferUntil && <button className="linkbtn mono" disabled={busy} onClick={() => act({ type: 'retract', pick: key })}>RETRACT TRANSMISSION</button>}
     </div>
   );
 }

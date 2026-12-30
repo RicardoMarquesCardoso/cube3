@@ -1184,3 +1184,25 @@ test('group code: asked only when the server has one; case and dashes do not mat
   assert.equal(sim.store.rows.size, 0);
   assert.ok((await enter('mox pearl 77')).ok);
 });
+
+// ───────── C3-08: a late tap does not count for the next pick ─────────
+test('pick: a confirmation or retraction carrying an older pick is refused', async () => {
+  const sim = new Sim(); const ps = await lobby(sim, 4);
+  await sim.must(ps[0], { type: 'startVote' });
+  await votes(sim, ps, (_p, _i, s) => s.vote!.options[0]);
+  await sim.must(ps[0], { type: 'toFormatVote' });
+  await chooseFormat(sim, 'champions');
+  await sim.must(ps[0], { type: 'toSeating' });
+  let s = await sim.must(ps[0], { type: 'beginDraft' });
+  sim.wait(Math.max(0, s.draft!.startedAt - sim.t) + 100);
+  for (const p of ps) s = await sim.must(p, { type: 'confirmPick', pick: '1.1' });
+  sim.wait(20_000);
+  s = await sim.must(ps[0], { type: 'tick' });
+  sim.wait(Math.max(0, s.draft!.startedAt - sim.t) + 100);
+  assert.equal(`${s.draft!.pos.pack}.${s.draft!.pos.pick}`, '1.2');
+  for (const type of ['confirmPick', 'retract'] as const) {
+    const r = await sim.act(ps[1], { type, pick: '1.1' });
+    assert.equal(!r.ok && r.error, 'STALE_PICK');
+  }
+  await sim.must(ps[1], { type: 'confirmPick', pick: '1.2' });
+});

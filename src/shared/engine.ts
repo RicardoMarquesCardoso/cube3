@@ -153,7 +153,7 @@ export type Action =
   | { type: 'join'; player: string; tokenHash: string }
   | { type: 'leave' } | { type: 'tick' } | { type: 'whoami' }
   | { type: 'startVote' } | { type: 'castVote'; choice: string } | { type: 'toFormatVote' }
-  | { type: 'toSeating' } | { type: 'beginDraft' } | { type: 'confirmPick' } | { type: 'retract' }
+  | { type: 'toSeating' } | { type: 'beginDraft' } | { type: 'confirmPick'; pick?: string } | { type: 'retract'; pick?: string }
   | { type: 'matchStart'; id: string } | { type: 'matchReport'; id: string; a: number; b: number }
   | { type: 'matchConfirm'; id: string } | { type: 'matchDispute'; id: string } | { type: 'nextRound' }
   | { type: 'gameEnd'; id: string; loser: string; game?: number } | { type: 'gameUndo'; id: string }
@@ -414,6 +414,11 @@ function resolveVote(s: EventState, sec: Secret, ctx: Ctx, tel: Tel[]) {
 }
 
 // ───────── draft ─────────
+/** A tap that arrives after the table moved on must not count for the next pick. */
+function samePick(s: EventState, pick: string | undefined) {
+  if (pick !== undefined && pick !== pickKey(s.draft!.pos)) refuse('STALE_PICK');
+}
+export const pickKey = (p: { pack: number; pick: number }) => `${p.pack}.${p.pick}`;
 function confirmFor(s: EventState, player: string, ctx: Ctx, tel: Tel[], forced: boolean) {
   const d = s.draft!;
   if (d.confirmed[player]) refuse('ALREADY_CONFIRMED');
@@ -873,9 +878,9 @@ export function apply(state: EventState, secret: Secret, action: Action, ctx: Ct
         beep(s, 262, 0.5, 'sawtooth');
         break;
       }
-      case 'confirmPick': { const p = need(); phase('draft'); confirmFor(s, p, ctx, tel, false); break; }
+      case 'confirmPick': { const p = need(); phase('draft'); samePick(s, action.pick); confirmFor(s, p, ctx, tel, false); break; }
       case 'retract': {
-        const p = need(); phase('draft');
+        const p = need(); phase('draft'); samePick(s, action.pick);
         const d = s.draft!;
         if (!d.confirmed[p]) refuse('NOT_CONFIRMED');
         if (d.transferUntil) refuse('TRANSFER_IN_PROGRESS');
