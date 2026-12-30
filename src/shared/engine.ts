@@ -7,6 +7,7 @@ import { Match, Round, GameRec, Score, Standing, roundRobin, standings } from '.
 import { swissStandings, swissPair, Byes } from '../domain/swiss';
 import { Elim, drawElim, elimAdvance, roundName, seatSeeds, bracketSize } from '../domain/bracket';
 import { Double, deView, deLabel, deLoserOut } from '../domain/double';
+import { KoUndo, canon, koChanges } from '../domain/reopen';
 import { drawGroups, groupSchedule, groupTables, groupCut, bestSecond, rankWinners, groupSemis, GROUP_NAMES } from '../domain/groups';
 import { BestOf, wins, gameNo, isOver, validManual } from '../domain/play';
 import { KoKey, KoMatch, Playoff, finalFrom, playoffRound, playoffAdvance, bracketFor } from '../domain/knockout';
@@ -20,6 +21,10 @@ export const TRANSFER_MS = 5000; // the TRANSFER beat between picks (owner: 5 s)
 export const REVEAL_MS = 3200;
 export const DECIDE_MS = 3400;
 export const STALE_MS = 12 * 3600 * 1000;
+/** A request to take over the operator role lapses after this long. */
+export const CLAIM_MS = 10 * 60 * 1000;
+/** With nobody else able to second it, the request can be completed by its author after this long. */
+export const CLAIM_ALONE_MS = 2 * 60 * 1000;
 
 export type Phase = 'lobby' | 'vote' | 'seating' | 'draft' | 'deckbuilding' | 'league' | 'ko' | 'champion' | 'cancelled';
 /** Deckbuilding has no time limit: the clock only counts up. It ends when everyone is ready (or the operator starts play). */
@@ -138,9 +143,10 @@ export interface EventState {
   log: string[]; fx: Fx[]; fxSeq: number; announce: Announce | null;
   /** Marked by the operator: only official editions count for profiles, history and achievements. */ official?: boolean;
   /** Players who stepped away (dinner, phone call): the league treats them as unavailable, like players on a table. */ away?: string[];
+  /** A player asking to take the operator role because the operator can't act (lost phone, dead battery). */ claim?: { by: string; at: number } | null;
 }
 /** Never sent to clients: device-token hashes and sealed ballots. */
-export interface Secret { tokens: Record<string, string | null>; ballots: Record<string, Record<string, string>> }
+export interface Secret { tokens: Record<string, string | null>; ballots: Record<string, Record<string, string>>; /** what each knockout result changed, to re-open it */ undo?: Record<string, KoUndo> }
 export interface Tel { type: string; actor?: string | null; data: Record<string, unknown> }
 
 export type Action =
@@ -158,12 +164,13 @@ export type Action =
   | { type: 'deckReady'; ready: boolean } | { type: 'hostStartPlay' }
   | { type: 'hostLinkCentral'; code: string } | { type: 'hostUnlinkCentral'; code: string }
   | { type: 'hostSetOfficial'; official: boolean }
-  | { type: 'setAway'; player: string; away: boolean };
+  | { type: 'setAway'; player: string; away: boolean }
+  | { type: 'takeOver' } | { type: 'dropTakeOver' } | { type: 'hostReopenKo'; key: KoKey };
 
 export const ACTION_TYPES = [
   'join', 'leave', 'tick', 'whoami', 'startVote', 'castVote', 'toFormatVote', 'toSeating', 'beginDraft', 'confirmPick', 'retract',
   'matchStart', 'matchReport', 'matchConfirm', 'matchDispute', 'nextRound', 'gameEnd', 'gameUndo',
-  'hostKick', 'hostRelease', 'hostTransfer', 'hostForceConfirm', 'hostSetMatch', 'hostSetKo', 'hostCancel', 'hostSkipDraft', 'hostAddBot', 'deckReady', 'hostStartPlay', 'hostLinkCentral', 'hostUnlinkCentral', 'hostSetOfficial', 'setAway',
+  'hostKick', 'hostRelease', 'hostTransfer', 'hostForceConfirm', 'hostSetMatch', 'hostSetKo', 'hostCancel', 'hostSkipDraft', 'hostAddBot', 'deckReady', 'hostStartPlay', 'hostLinkCentral', 'hostUnlinkCentral', 'hostSetOfficial', 'setAway', 'takeOver', 'dropTakeOver', 'hostReopenKo',
 ] as const;
 
 export interface Ctx { now: number; rng: () => number; actor: string | null; life?: GameLife | null }
@@ -647,6 +654,51 @@ function finalize(s: EventState, ref: Ref, m: AnyMatch, score: Score, ctx: Ctx, 
 /** Life record of the game being closed, passed in by the server (kept in cube3_lives). */
 export interface GameLife { id: string; game: number; life: [number, number]; curve: [number, number, number][] }
 
+// ───────── re-opening a knockout result ─────────
+/** After an action: remember what each newly confirmed knockout result changed. */
+function recordResults(before: KoState | null, s: EventState, sec: Secret) {
+  if (!s.ko) return;
+  const done = koAll(before).filter((m) => m.status === 'completed').map((m) => m.key);
+  const fresh = koAll(s.ko).filter((m) => m.status === 'completed' && !done.includes(m.key));
+  if (!before || fresh.length !== 1) return;
+  sec.undo = { ...(sec.undo ?? {}), [fresh[0].key]: { changes: koChanges(before, s.ko), done } };
+}
+function reopenKo(s: EventState, sec: Secret, key: KoKey, tel: Tel[]) {
+  if ((s.phase !== 'ko' && s.phase !== 'champion') || !s.ko) refuse('NOT_IN_ELIMINATION');
+  if (typeof key !== 'string' || !KO_KEY.test(key)) refuse('NO_SUCH_MATCH');
+  const m = koMatch(s.ko, key), rec = sec.undo?.[key];
+  if (!m || m.status !== 'completed' || !rec) refuse('NOTHING_TO_REOPEN');
+  const match = m!, players = [match.a, match.b];
+  // in a knockout a player has one match at a time: anything else of theirs not decided before this one follows from it
+  const later = koAll(s.ko).filter((x) => x.key !== key && !rec!.done.includes(x.key) && (players.includes(x.a) || players.includes(x.b)));
+  if (later.some((x) => x.status !== 'ready')) refuse('NEXT_MATCH_STARTED');
+  if (key.startsWith('po') && [s.ko!.sf1, s.ko!.sf2, s.ko!.final].some((x) => x && x.status !== 'ready')) refuse('NEXT_MATCH_STARTED');
+  const gone = new Set(later.map((x) => x.key));
+  const ko = clone(s.ko) as unknown as Record<string, unknown>;
+  for (const c of rec!.changes) {
+    const last = c.path[c.path.length - 1];
+    if (gone.has(last)) continue;
+    let box: Record<string, unknown> | undefined = ko;
+    for (const k of c.path.slice(0, -1)) box = box?.[k] as Record<string, unknown> | undefined;
+    const cur = canon(box?.[last]);
+    if (cur === canon(c.before)) continue; // already back (another re-open removed it)
+    if (!box || cur !== c.after) refuse('NEXT_MATCH_STARTED');
+    if (c.before !== undefined) box![last] = clone(c.before);
+    else if (last === 'final') box![last] = null;
+    else delete box![last];
+  }
+  for (const x of later) {
+    if (x.key.startsWith('po')) delete (ko.tb as Record<string, unknown>)[x.key];
+    else if (EM_KEY.test(x.key)) delete (ko.em as Record<string, unknown>)[x.key];
+    else ko[x.key] = null;
+  }
+  s.ko = ko as unknown as KoState;
+  tel.push({ type: 'ko_reopened', data: { match: key, champion: s.champion, removed: [...gone].join('|') } });
+  s.phase = 'ko'; s.champion = null;
+  delete sec.undo![key];
+  log(s, `OPERATOR OVERRIDE — ${koLabel(s, key)} RE-OPENED`);
+}
+
 // ───────── test bots ─────────
 // Bots vote at once, confirm picks as soon as a pick starts (in advanceMut), confirm results of their
 // matches, and play bot-vs-bot matches by themselves (random games).
@@ -706,7 +758,8 @@ export function apply(state: EventState, secret: Secret, action: Action, ctx: Ct
   const me = ctx.actor;
   let reply: unknown;
   const need = () => { if (!me || !s.players.includes(me)) refuse('NOT_A_PARTICIPANT'); return me!; };
-  const host = () => { if (!me || me !== s.host) refuse('OPERATOR_ONLY'); return me!; };
+  // an operator who acts is evidently there: any pending take-over request is dropped
+  const host = () => { if (!me || me !== s.host) refuse('OPERATOR_ONLY'); if (s.claim) s.claim = null; return me!; };
   const phase = (...ps: Phase[]) => { if (!ps.includes(s.phase)) refuse('WRONG_PHASE'); };
   try {
     if (s.phase === 'cancelled' && action.type !== 'whoami' && action.type !== 'tick') refuse('PROTOCOL_CANCELLED');
@@ -970,7 +1023,7 @@ export function apply(state: EventState, secret: Secret, action: Action, ctx: Ct
         host();
         const t = action.player;
         if (!s.players.includes(t) || t === s.host || isBot(t)) refuse('INVALID_PLAYER');
-        s.host = t;
+        s.host = t; s.claim = null;
         tel.push({ type: 'operator_transferred', data: { player: t } });
         log(s, `OPERATOR ROLE TRANSFERRED TO ${nameOf(t)}`);
         break;
@@ -1010,6 +1063,7 @@ export function apply(state: EventState, secret: Secret, action: Action, ctx: Ct
         finalize(s, { m, bestOf: 3, id: m.key, label: koLabel(s, m.key) }, { ...m, reportedAt: m.reportedAt ?? ctx.now }, score, ctx, tel, 'OPERATOR OVERRIDE');
         break;
       }
+      case 'hostReopenKo': { host(); reopenKo(s, sec, action.key, tel); break; }
       case 'hostSkipDraft': {
         // testing / rescue: jump the draft forward. Never moves on its own; always an operator decision.
         host(); phase('draft');
@@ -1102,6 +1156,34 @@ export function apply(state: EventState, secret: Secret, action: Action, ctx: Ct
         log(s, `${nameOf(action.player)} — ${action.away ? 'AWAY FROM THE TABLES' : 'BACK AT THE TABLES'}`);
         break;
       }
+      case 'takeOver': {
+        const p = need();
+        if (p === s.host || isBot(p)) refuse('INVALID_PLAYER');
+        const c = s.claim && ctx.now - s.claim.at < CLAIM_MS && s.players.includes(s.claim.by) && s.claim.by !== s.host ? s.claim : null;
+        if (!c) {
+          s.claim = { by: p, at: ctx.now };
+          tel.push({ type: 'takeover_requested', data: { player: p, operator: s.host } });
+          log(s, `${nameOf(p)} ASKS FOR THE OPERATOR ROLE`);
+          break;
+        }
+        if (c.by === p) {
+          // nobody else can second it (only the operator and this player are human): allow it after a wait
+          if (s.players.some((x) => x !== p && x !== s.host && !isBot(x))) refuse('NEEDS_ANOTHER_PLAYER');
+          if (ctx.now - c.at < CLAIM_ALONE_MS) refuse('WAIT_BEFORE_TAKEOVER');
+        }
+        tel.push({ type: 'operator_transferred', data: { player: c.by, previous: s.host, secondedBy: p, takeover: true } });
+        s.host = c.by; s.claim = null;
+        log(s, `OPERATOR ROLE TAKEN OVER BY ${nameOf(c.by)}`);
+        break;
+      }
+      case 'dropTakeOver': {
+        const p = need();
+        if (!s.claim) break;
+        if (p !== s.host && p !== s.claim.by) refuse('OPERATOR_ONLY');
+        s.claim = null;
+        log(s, p === s.host ? `OPERATOR ${nameOf(p)} KEEPS THE ROLE` : `${nameOf(p)} WITHDRAWS THE REQUEST`);
+        break;
+      }
       case 'hostCancel': {
         host();
         if (s.phase === 'champion') refuse('ALREADY_RESOLVED');
@@ -1113,7 +1195,8 @@ export function apply(state: EventState, secret: Secret, action: Action, ctx: Ct
       }
       default: refuse('UNKNOWN_ACTION');
     }
-    botsAct(s, sec, ctx, tel);
+    recordResults(state.ko, s, sec);
+    if (action.type !== 'hostReopenKo') botsAct(s, sec, ctx, tel); // bots would confirm the re-opened result again
   } catch (e) {
     if (e instanceof Refuse) return { ok: false, error: e.message };
     throw e;

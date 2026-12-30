@@ -90,6 +90,11 @@ export async function handle(raw: unknown, store: Store, env: Env): Promise<Resp
       const r = apply(row.state, row.secret, a, { now, rng: env.rng, actor, life });
       if (!r.ok) return fail(r.error, { eventId: row.id, version: row.version, state: row.state });
       if (!r.changed) return { ok: true, serverNow: now, eventId: row.id, version: row.version, state: r.state, me: actor, reply: r.reply };
+      // re-opening a finished event makes it the open protocol again: there can only be one
+      if (!isActivePhase(row.state.phase) && isActivePhase(r.state.phase)) {
+        const other = await store.active();
+        if (other && other.id !== row.id) return fail('ANOTHER_PROTOCOL_OPEN', { eventId: row.id, version: row.version, state: row.state });
+      }
       const v = await store.commit(row.id, row.version, r.state, r.secret, isActivePhase(r.state.phase), r.tel, now);
       if (v !== null) return { ok: true, serverNow: now, eventId: row.id, version: v, state: r.state, me: actor, reply: r.reply };
       await env.sleep(30 + env.rng() * 100);

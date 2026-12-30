@@ -1,6 +1,6 @@
 import { Component, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Action, EventState, Phase } from '../shared/engine';
-import { advance, hasDue, koMatch } from '../shared/engine';
+import { advance, hasDue, koMatch, CLAIM_MS } from '../shared/engine';
 import { nameOf, ROSTER } from '../domain/profiles';
 import type { KoMatch } from '../domain/knockout';
 import * as net from '../client/net';
@@ -25,7 +25,7 @@ const DUR = ['18s', '15s', '12s', '10s', '8s'];
 
 const ERR: Record<string, string> = {
   STALE_GAME: 'THIS SCREEN WAS ONE STEP BEHIND. CHECK THE GAME AND TRY AGAIN.', NOT_IN_ELIMINATION: 'NOT IN THE KNOCKOUT STAGE.', BAD_CODE: 'THAT CODE IS NOT VALID. CHECK THE TV.',
-  IDENTITY_IN_USE: 'IDENTITY ACTIVE ON ANOTHER DEVICE. ASK THE OPERATOR TO RELEASE IT.',
+  IDENTITY_IN_USE: 'IDENTITY ACTIVE ON ANOTHER DEVICE. ASK THE OPERATOR TO RELEASE IT. IF YOU ARE THE OPERATOR, ANOTHER PLAYER CAN TAKE OVER (TAP THEIR NAME, TOP RIGHT).',
   DEVICE_HAS_IDENTITY: 'THIS DEVICE ALREADY HOLDS ANOTHER IDENTITY IN THE PROTOCOL.',
   WRONG_PHASE: 'A PROTOCOL IS ALREADY RUNNING WITHOUT YOU. YOU MAY WATCH IT.',
   PROTOCOL_FULL: 'PROTOCOL FULL. 10 SUBJECTS MAXIMUM.',
@@ -37,6 +37,9 @@ const ERR: Record<string, string> = {
   PICK_NOT_STARTED: 'STAND BY. THE PICK HAS NOT STARTED.',
   ROUND_IN_PROGRESS: 'ROUND STILL IN PROGRESS.',
   PROTOCOL_CANCELLED: 'PROTOCOL TERMINATED.',
+  NEEDS_ANOTHER_PLAYER: 'ANOTHER PLAYER HAS TO CONFIRM.', WAIT_BEFORE_TAKEOVER: 'WAIT TWO MINUTES, THEN TRY AGAIN.',
+  NEXT_MATCH_STARTED: 'A MATCH THAT FOLLOWS FROM THIS ONE HAS ALREADY STARTED.', NOTHING_TO_REOPEN: 'THIS RESULT CANNOT BE RE-OPENED.',
+  ANOTHER_PROTOCOL_OPEN: 'ANOTHER PROTOCOL IS ALREADY OPEN.',
 };
 const errText = (e?: string) => (e ? ERR[e] ?? `REQUEST REFUSED // ${e}` : 'UNKNOWN ERROR');
 const glitch = (t: string) => { const m: Record<string, string> = { A: '4', E: '3', I: '1', O: '0', S: '5', T: '7' }; return t.split('').map((c, i) => (i % 3 === 0 && m[c] ? m[c] : i % 11 === 5 ? '▓' : c)).join(''); };
@@ -86,6 +89,7 @@ export function App() {
   const [sound, setSound] = useState(true);
   const [link, setLink] = useState<net.LinkState>('polling');
   const [ops, setOps] = useState(false);
+  const [role, setRole] = useState(false);
   const [counter, setCounter] = useState<string | null>(null);
   const [annSeen, setAnnSeen] = useState(0);
   const [now, setNow] = useState(net.now());
@@ -255,7 +259,10 @@ export function App() {
   const fps = Math.max(3, 24 - stage * 4 - (Math.floor(now / 700) % 4));
   // (09/12, owner: no log strip at the bottom of the phone; its height goes to the screen)
   const ctx: Ctx | null = s ? { s, me, now, busy, myVote, act: (x) => void act(x), openCounter, lives } : null;
-  const isHost = !!s && !!me && s.host === me && s.phase !== 'champion' && s.phase !== 'cancelled';
+  const isHost = !!s && !!me && s.host === me && s.phase !== 'cancelled';
+  // operator not responding: any other player may ask for the role, and a second one confirms it
+  const player = !!s && !!me && s.players.includes(me) && !/^bot\d$/.test(me) && s.phase !== 'cancelled';
+  const claim = s?.claim && now - s.claim.at < CLAIM_MS ? s.claim : null;
   const linkLabel = link === 'live' ? 'LIVE' : link === 'polling' ? 'SYNC' : 'NO LINK';
 
   return (
@@ -273,7 +280,9 @@ export function App() {
         </div>
         <div className="row">
           {isHost && <button className="pill mono" style={{ background: 'none', cursor: 'pointer' }} onClick={() => setOps(true)} aria-label="Operator console">OPS</button>}
-          <span className="pill mono">{me && screen === 'event' ? nameOf(me) : PILL[skin]}</span>
+          {player && !isHost && screen === 'event'
+            ? <button className="pill mono" style={{ background: 'none', cursor: 'pointer' }} onClick={() => setRole(true)} aria-label="Operator not responding">{nameOf(me!)}</button>
+            : <span className="pill mono">{me && screen === 'event' ? nameOf(me) : PILL[skin]}</span>}
           <button className="iconbtn" aria-label={sound ? 'Mute sound' : 'Enable sound'} onClick={() => setSound(!sound)}>
             <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
               <path d="M4 9h4l5-4v14l-5-4H4z" />
@@ -293,6 +302,17 @@ export function App() {
           onLock={() => sel && void join(sel)} onWatch={canWatch || (active && active.phase !== 'lobby') ? () => void watchActive() : null} />}
         {screen === 'event' && ctx && s && (
           <>
+            {claim && player && (
+              <div className="panel hot col" style={{ gap: 8 }} role="alert">
+                <span className="mono note">{`${nameOf(claim.by)} ASKS TO BE OPERATOR IN PLACE OF ${nameOf(s.host)}.`}</span>
+                {isHost ? <button className="btn solid sm" disabled={busy} onClick={() => void act({ type: 'dropTakeOver' })}>Keep the role</button>
+                  : claim.by !== me ? <button className="btn solid sm" disabled={busy} onClick={() => void act({ type: 'takeOver' })}>{`Confirm ${nameOf(claim.by)}`}</button>
+                  : <div className="grid2">
+                      <button className="btn ghost sm" disabled={busy} onClick={() => void act({ type: 'dropTakeOver' })}>Withdraw</button>
+                      <button className="btn sm" disabled={busy} onClick={() => void act({ type: 'takeOver' })}>Take it now</button>
+                    </div>}
+              </div>
+            )}
             {!me && s.phase !== 'champion' && s.phase !== 'cancelled' && <div className="pending mono" style={{ padding: 8 }}>SPECTATOR MODE // READ ONLY</div>}
             {s.phase === 'lobby' && <Lobby {...ctx} />}
             {s.phase === 'vote' && s.vote && <Vote {...ctx} />}
@@ -313,6 +333,16 @@ export function App() {
         </button>
       )}
       {consoleMatch && snap && me && <MatchConsole eventId={snap.id} m={consoleMatch.m} me={me} host={!!s && s.host === me} bestOf={consoleMatch.bestOf} busy={busy} act={(x) => void act(x)} onClose={() => setCounter(null)} />}
+      {role && s && player && !isHost && (
+        <div className="sheet" role="dialog" aria-modal="true" aria-label="Operator not responding" onClick={() => setRole(false)}>
+          <div className="sheet-in panel col" style={{ gap: 10 }} onClick={(e) => e.stopPropagation()}>
+            <b>{`OPERATOR ${nameOf(s.host)} NOT RESPONDING?`}</b>
+            <span className="mono note">ASK FOR THE ROLE. ANOTHER PLAYER HAS TO CONFIRM.</span>
+            <button className="btn solid" disabled={busy || !!claim} onClick={() => { void act({ type: 'takeOver' }); setRole(false); }}>Ask to be operator</button>
+            <button className="btn" onClick={() => setRole(false)}>Close</button>
+          </div>
+        </div>
+      )}
       {ops && s && me && <OperatorPanel s={s} me={me} act={(x) => void act(x)} busy={busy} onClose={() => setOps(false)} />}
       {overlay && (
         <button className="overlay" onClick={() => setAnnSeen(overlay.seq)}>

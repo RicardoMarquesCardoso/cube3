@@ -1071,3 +1071,89 @@ for (const format of ['champions', 'groups'] as const) {
     assert.equal(s.phase, 'ko');
   });
 }
+
+// ───────── C3-02: the operator role can be taken over ─────────
+test('take over: a request plus a second player; the new operator releases the old identity', async () => {
+  const sim = new Sim(); const ps = await lobby(sim, 4);
+  await sim.must(ps[1], { type: 'takeOver' });
+  assert.equal((await sim.act(ps[1], { type: 'takeOver' })).ok, false);
+  const s = await sim.must(ps[2], { type: 'takeOver' });
+  assert.equal(s.host, ps[1]);
+  await sim.must(ps[1], { type: 'hostRelease', player: ps[0] });
+  assert.ok((await sim.enter(ps[0], 'new_phone_' + 'y'.repeat(24))).ok);
+});
+test('take over: the operator keeps the role; requests lapse; alone it needs a wait', async () => {
+  const sim = new Sim(); const ps = await lobby(sim, 3);
+  await sim.must(ps[1], { type: 'takeOver' });
+  assert.equal((await sim.must(ps[0], { type: 'dropTakeOver' })).claim, null);
+  await sim.must(ps[1], { type: 'takeOver' });
+  sim.wait(11 * 60_000);
+  assert.equal((await sim.must(ps[2], { type: 'takeOver' })).host, ps[0]); // lapsed: a new request, not a confirmation
+  const two = new Sim(); const qs = await lobby(two, 2);
+  await two.must(qs[1], { type: 'takeOver' });
+  assert.equal((await two.act(qs[1], { type: 'takeOver' })).ok, false);
+  two.wait(2 * 60_000);
+  assert.equal((await two.must(qs[1], { type: 'takeOver' })).host, qs[1]);
+});
+
+// ───────── C3-03: confirmed knockout results can be re-opened ─────────
+async function toBracket(sim: Sim, n: number, format: string) {
+  const ps = await lobby(sim, n);
+  await sim.must(ps[0], { type: 'startVote' });
+  await votes(sim, ps, (_p, _i, s) => s.vote!.options[0]);
+  await sim.must(ps[0], { type: 'toFormatVote' });
+  await chooseFormat(sim, format);
+  await sim.must(ps[0], { type: 'toSeating' });
+  await sim.must(ps[0], { type: 'beginDraft' });
+  await sim.must(ps[0], { type: 'hostSkipDraft', scope: 'draft' });
+  await sim.must(ps[0], { type: 'hostStartPlay' });
+  return ps;
+}
+const open = (s: EventState) => koAll(s.ko).filter((m) => m.status !== 'completed');
+const bracket = (s: EventState) => JSON.stringify(koAll(s.ko).map((m) => [m.key, m.a, m.b, m.status, m.winner ?? null]).sort());
+for (const [format, n] of [['single_elim', 4], ['single_elim', 6], ['single_elim', 8], ['double_elim', 4], ['double_elim', 6], ['double_elim', 8]] as const) {
+  test(`re-open ${format} ${n}: every result can be re-opened and replayed, through to the champion`, async () => {
+    const sim = new Sim(); const ps = await toBracket(sim, n, format);
+    let s = await sim.state(), guard = 0;
+    while (s.phase === 'ko' && guard++ < 40) {
+      const m = open(s)[0];
+      const before = bracket(s);
+      s = await sim.must(ps[0], { type: 'hostSetKo', key: m.key, winner: m.a });
+      s = await sim.must(ps[0], { type: 'hostReopenKo', key: m.key });
+      assert.equal(bracket(s), before, `re-open ${m.key}`);
+      assert.equal(s.champion, null);
+      s = await sim.must(ps[0], { type: 'hostSetKo', key: m.key, winner: m.a });
+    }
+    assert.equal(s.phase, 'champion');
+  });
+}
+test('re-open: refused once a following match has started; an earlier semifinal removes the unstarted final', async () => {
+  const sim = new Sim(); const ps = await toBracket(sim, 4, 'single_elim');
+  let s = await sim.state();
+  const [sf1, sf2] = open(s);
+  await sim.must(ps[0], { type: 'hostSetKo', key: sf1.key, winner: sf1.a });
+  s = await sim.must(ps[0], { type: 'hostSetKo', key: sf2.key, winner: sf2.a });
+  assert.ok(s.ko!.final);
+  s = await sim.must(ps[0], { type: 'hostReopenKo', key: sf1.key });
+  assert.equal(s.ko!.final, null);
+  s = await sim.must(ps[0], { type: 'hostSetKo', key: sf1.key, winner: sf1.b });
+  assert.deepEqual([s.ko!.final!.a, s.ko!.final!.b].sort(), [sf1.b, sf2.a].sort());
+  await sim.must(ps[0], { type: 'matchStart', id: 'final' });
+  const r = await sim.act(ps[0], { type: 'hostReopenKo', key: sf1.key });
+  assert.equal(!r.ok && r.error, 'NEXT_MATCH_STARTED');
+  const other = ps.find((p) => p !== ps[0])!;
+  assert.equal((await sim.act(other, { type: 'hostReopenKo', key: sf2.key })).ok, false);
+});
+test('re-open a tiebreak result after a shared cut; postgres key order does not matter', async () => {
+  const sim = new Sim(); const ps = await toBracket(sim, 4, 'champions');
+  for (const m of (await sim.state()).league!.matches) await sim.must(ps[0], { type: 'hostSetMatch', id: m.id, a: 1, b: 1 });
+  let s = await sim.must(ps[0], { type: 'nextRound' });
+  assert.ok(s.ko!.po);
+  const before = bracket(s), m = open(s)[0];
+  await sim.must(ps[0], { type: 'hostSetKo', key: m.key, winner: m.a });
+  // jsonb hands objects back with their keys in another order
+  const flip = (v: unknown): unknown => Array.isArray(v) ? v.map(flip) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).reverse().map(([k, x]) => [k, flip(x)])) : v;
+  const row = sim.store.rows.get(sim.eventId)!; row.state = flip(row.state) as typeof row.state;
+  s = await sim.must(ps[0], { type: 'hostReopenKo', key: m.key });
+  assert.equal(bracket(s), before);
+});

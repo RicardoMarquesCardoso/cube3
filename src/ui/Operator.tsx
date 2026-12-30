@@ -1,5 +1,5 @@
 // Operator (host) powers: the safety net for the physical world.
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Action, EventState } from '../shared/engine';
 import { nameOf } from '../domain/profiles';
 import { koAll, koLabel, canStart } from '../shared/engine';
@@ -17,6 +17,12 @@ function HoldButton({ label, onDone, disabled }: { label: string; onDone: () => 
       <span className="lc-reset-fill" style={{ width: `${p}%` }} /><span>{label}</span>
     </button>
   );
+}
+/** An operator correction takes two taps: the first one arms the button. */
+function Sure({ label, onSure, disabled }: { label: string; onSure: () => void; disabled?: boolean }) {
+  const [armed, setArmed] = useState(false);
+  useEffect(() => { if (!armed) return; const t = setTimeout(() => setArmed(false), 3000); return () => clearTimeout(t); }, [armed]);
+  return <button className={`btn sm ${armed ? 'solid' : 'ghost'}`} disabled={disabled} onClick={() => { if (armed) { setArmed(false); onSure(); } else setArmed(true); }}>{armed ? `Confirm: ${label}` : label}</button>;
 }
 const Row = ({ children }: { children: React.ReactNode }) => <div className="row" style={{ gap: 6, flexWrap: 'wrap', justifyContent: 'flex-start' }}>{children}</div>;
 const Sm = (p: { onClick: () => void; children: React.ReactNode; disabled?: boolean }) => <button className="btn ghost sm" disabled={p.disabled} onClick={p.onClick}>{p.children}</button>;
@@ -81,7 +87,7 @@ export function OperatorPanel({ s, me, act, busy, onClose }: { s: EventState; me
           <Row>{cur.map((m) => <Sm key={m.id} onClick={() => setPick(pick === m.id ? null : m.id)}>{`R${m.round}T${m.table} ${nameOf(m.a)}–${nameOf(m.b)}${m.score ? ` ${m.score.a}–${m.score.b}` : ''}`}</Sm>)}</Row>
           {pick && (() => {
             const m = L.matches.find((x) => x.id === pick)!;
-            return <Row>{([[2, 0], [1, 1], [0, 2]] as const).map(([a, b]) => <button key={`${a}${b}`} className="btn sm" disabled={busy} onClick={() => { act({ type: 'hostSetMatch', id: m.id, a, b }); setPick(null); }}>{`${nameOf(m.a)} ${a}–${b} ${nameOf(m.b)}`}</button>)}</Row>;
+            return <Row>{([[2, 0], [1, 1], [0, 2]] as const).map(([a, b]) => <Sure key={`${m.id}${a}${b}`} disabled={busy} label={`${nameOf(m.a)} ${a}–${b} ${nameOf(m.b)}`} onSure={() => { act({ type: 'hostSetMatch', id: m.id, a, b }); setPick(null); }} />)}</Row>;
           })()}
         </div>
       )}
@@ -91,9 +97,16 @@ export function OperatorPanel({ s, me, act, busy, onClose }: { s: EventState; me
           {koAll(s.ko).map((m) => {
             if (!m || m.status === 'completed') return null; const k = m.key;
             return <Row key={k}><span className="mono" style={{ fontSize: 10, width: 72 }}>{koLabel(s, k)}</span>
-              <Sm disabled={busy} onClick={() => act({ type: 'hostSetKo', key: k, winner: m.a })}>{nameOf(m.a)} wins</Sm>
-              <Sm disabled={busy} onClick={() => act({ type: 'hostSetKo', key: k, winner: m.b })}>{nameOf(m.b)} wins</Sm></Row>;
+              <Sure disabled={busy} label={`${nameOf(m.a)} wins`} onSure={() => act({ type: 'hostSetKo', key: k, winner: m.a })} />
+              <Sure disabled={busy} label={`${nameOf(m.b)} wins`} onSure={() => act({ type: 'hostSetKo', key: k, winner: m.b })} /></Row>;
           })}
+        </div>
+      )}
+      {(s.phase === 'ko' || s.phase === 'champion') && koAll(s.ko).some((m) => m.status === 'completed') && (
+        <div className="panel col" style={{ gap: 8 }}>
+          <span className="mono label">RE-OPEN A RESULT</span>
+          <Row>{koAll(s.ko).filter((m) => m.status === 'completed').map((m) => <Sure key={m.key} disabled={busy} label={`${koLabel(s, m.key)} · ${nameOf(m.a)}–${nameOf(m.b)}`} onSure={() => act({ type: 'hostReopenKo', key: m.key })} />)}</Row>
+          <span className="mono note">Only while the matches that follow from it have not started.</span>
         </div>
       )}
       {s.phase === 'lobby' && (
