@@ -1,0 +1,17 @@
+# Weekly copy of the public data (events and life curves), kept 90 days as a workflow artifact.
+# Telemetry and secrets need the service key and are NOT copied here: the repository is public.
+name: backup
+on:
+  schedule: [{ cron: '17 4 * * 1' }]
+  workflow_dispatch:
+permissions: { contents: read }
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: node scripts/backup.mjs
+      - uses: actions/upload-artifact@v4
+        with: { name: cube3-backup, path: backups, retention-days: 90 }
