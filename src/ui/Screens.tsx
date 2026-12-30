@@ -91,17 +91,19 @@ export function Select({ sel, onSel, onLock, active, busy, error, onWatch, code,
         </button>
       </div>
       {inEvent.size > 0 && <p className="mono note">{'●'} ALREADY IN THE ACTIVE PROTOCOL. LOCK IN AS YOURSELF FROM THE SAME PHONE TO RECONNECT.</p>}
-      {error && <div className="alarm col" role="alert" style={{ gap: 0 }}><div className="stripes" /><div className="mono" style={{ fontSize: 11, color: '#F0C8C4' }}>{error}</div></div>}
-      {code !== null && (
-        <input autoFocus className="mono" aria-label="Group code" placeholder="GROUP CODE" value={code} maxLength={64} autoCapitalize="characters" autoComplete="off" spellCheck={false}
-          onChange={(e) => onCode(e.target.value)} style={{ height: 44, fontSize: 18, letterSpacing: '.2em', textAlign: 'center', background: 'transparent', color: 'inherit', border: '1.5px solid var(--line2)' }} />
-      )}
-      <div className="panel row">
-        <div>
-          <div className="mono label" style={{ fontSize: 10 }}>{p ? 'IDENTITY SELECTED' : 'AWAITING SELECTION'}</div>
-          <div style={{ fontSize: 22, fontWeight: 700, letterSpacing: '.08em', color: 'var(--a)' }}>{p?.name ?? '— NONE —'}</div>
+      <div className="dock col">
+        {error && <div className="alarm col" role="alert" style={{ gap: 0 }}><div className="stripes" /><div className="mono" style={{ fontSize: 11, color: '#F0C8C4' }}>{error}</div></div>}
+        {code !== null && (
+          <input autoFocus className="mono" aria-label="Group code" placeholder="GROUP CODE" value={code} maxLength={64} autoCapitalize="characters" autoComplete="off" spellCheck={false}
+            onChange={(e) => onCode(e.target.value)} style={{ height: 44, fontSize: 18, letterSpacing: '.2em', textAlign: 'center', background: 'transparent', color: 'inherit', border: '1.5px solid var(--line2)' }} />
+        )}
+        <div className="panel row">
+          <div>
+            <div className="mono label" style={{ fontSize: 10 }}>{p ? 'IDENTITY SELECTED' : 'AWAITING SELECTION'}</div>
+            <div style={{ fontSize: 22, fontWeight: 700, letterSpacing: '.08em', color: 'var(--a)' }}>{p?.name ?? '— NONE —'}</div>
+          </div>
+          <button className="btn solid" disabled={!p || busy} onClick={onLock}>{busy ? 'Linking…' : running && !inEvent.has(sel ?? '') ? 'Lock in' : 'Lock in'}</button>
         </div>
-        <button className="btn solid" disabled={!p || busy} onClick={onLock}>{busy ? 'Linking…' : running && !inEvent.has(sel ?? '') ? 'Lock in' : 'Lock in'}</button>
       </div>
       {onWatch && <button className="linkbtn mono" onClick={onWatch}>WATCH THE ACTIVE PROTOCOL</button>}
     </div>
